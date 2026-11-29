@@ -65,7 +65,7 @@
   </div>
 
   <!-- Bara de sus (Căutare + Filtre + Acțiuni rapide) -->
-  <div class="fixed top-3 left-3 right-3 z-[500] flex flex-col gap-2 pointer-events-none">
+  <div id="topToolbar" class="fixed top-3 left-3 right-3 z-[500] flex flex-col gap-2 pointer-events-none">
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <!-- Caseta de căutare & Sigla HAIDUC BEAR -->
       <div class="pointer-events-auto flex items-center bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border border-slate-200/90 px-2.5 py-1.5 gap-2 w-full sm:w-auto sm:min-w-[340px] max-w-md">
@@ -147,6 +147,15 @@
       <button type="button" data-filter="shelters" class="filter-chip bg-white/95 text-slate-700 border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm whitespace-nowrap transition">
         🏠 Refugii (16)
       </button>
+    </div>
+
+    <!-- Avertizare hartă informativă -->
+    <div id="mapDisclaimerBanner" class="pointer-events-auto w-full max-w-3xl mx-auto flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-100/95 backdrop-blur-md px-3 py-2 shadow-md text-amber-950">
+      <span class="shrink-0 text-base" aria-hidden="true">⚠️</span>
+      <p class="flex-1 text-[11px] sm:text-xs font-semibold leading-snug">
+        Hartă informativă. Nu înlocuiește verificarea stării traseului la Salvamont sau echipamentul oficial.
+      </p>
+      <button type="button" id="closeMapDisclaimerBtn" aria-label="Închide avertizarea" title="Închide avertizarea" class="shrink-0 w-7 h-7 rounded-full hover:bg-amber-200 text-amber-900 font-bold text-xs flex items-center justify-center">✕</button>
     </div>
   </div>
 
@@ -1857,6 +1866,44 @@
     deferredPrompt = null;
     installButton.hidden = true;
   });
+</script>
+<script>
+  // Avertizarea hărții: închiderea rămâne valabilă doar în sesiunea curentă.
+  (() => {
+    const banner = document.getElementById("mapDisclaimerBanner");
+    const closeButton = document.getElementById("closeMapDisclaimerBtn");
+    const toolbar = document.getElementById("topToolbar");
+    const drawer = document.getElementById("sideDrawer");
+
+    if (!banner || !closeButton) return;
+
+    try {
+      if (sessionStorage.getItem("hbMapDisclaimerDismissed") === "1") {
+        banner.classList.add("hidden");
+      }
+    } catch (error) {
+      // Dacă stocarea sesiunii nu este disponibilă, avertizarea rămâne funcțională.
+    }
+
+    closeButton.addEventListener("click", () => {
+      banner.classList.add("hidden");
+      try {
+        sessionStorage.setItem("hbMapDisclaimerDismissed", "1");
+      } catch (error) {
+        // Închiderea vizuală funcționează și fără sessionStorage.
+      }
+    });
+
+    // Așază panoul lateral sub întreaga bară de sus, inclusiv avertizarea.
+    const positionDrawer = () => {
+      if (toolbar && drawer) {
+        drawer.style.top = `${Math.ceil(toolbar.getBoundingClientRect().bottom + 12)}px`;
+      }
+    };
+
+    positionDrawer();
+    window.addEventListener("resize", positionDrawer);
+  })();
 </script>
 </body>
 </html>
