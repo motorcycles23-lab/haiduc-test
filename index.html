@@ -131,11 +131,6 @@
           <span class="hidden md:inline">Trimite GPS</span>
         </button>
 
-        <button type="button" id="quickStartGpsNavBtn" class="bg-sky-700 hover:bg-sky-800 text-white border border-sky-800 px-3 py-2 rounded-2xl shadow-md text-xs font-extrabold flex items-center gap-1.5 transition" title="Pornește navigarea pentru traseul selectat">
-          <span>🧭</span>
-          <span>GPS</span>
-        </button>
-
         <button type="button" id="bearAlarmBtn" class="bg-amber-500 hover:bg-amber-600 text-white px-3 py-2 rounded-2xl shadow-md text-xs font-extrabold flex items-center gap-1.5 transition" title="Semnal acustic puternic anti-urs">
           <span>🔊</span>
           <span class="hidden sm:inline">Alarmă</span>
@@ -299,11 +294,6 @@
       <!-- Meteo montan pentru poziția GPS -->
       <button type="button" id="openWeatherBtn" title="Prognoză meteo pentru poziția mea" class="h-11 px-3 rounded-2xl bg-white/95 hover:bg-amber-50 text-amber-800 border border-amber-200 shadow-lg flex items-center justify-center gap-1.5 text-xs font-extrabold transition">
         <span>🌦️</span><span>METEO</span>
-      </button>
-
-      <!-- Instalare aplicație: buton lângă METEO, nu icon plutitor -->
-      <button type="button" id="install-button" title="Instalează HAIDUC BEAR pe telefon" class="h-11 px-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-800 shadow-lg flex items-center justify-center gap-1.5 text-xs font-extrabold transition">
-        <span>⬇️</span><span>DESCARCĂ APLICAȚIA</span>
       </button>
 
     </div>
@@ -1013,13 +1003,6 @@
       }
 
       document.getElementById("startGpsNavBtn")?.addEventListener("click", startGpsNavigation);
-      document.getElementById("quickStartGpsNavBtn")?.addEventListener("click", () => {
-        if (!activeTrail) {
-          showToast("Mai întâi selectează un traseu din lista Trasee, apoi apasă GPS.");
-          return;
-        }
-        startGpsNavigation();
-      });
       document.getElementById("stopGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
       document.getElementById("closeGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
       document.getElementById("centerGpsNavBtn")?.addEventListener("click", () => {
@@ -2156,21 +2139,22 @@
          ============================================================ */
       window.addEventListener("offline", () => showToast("Ești offline. Traseele, refugiile și sursele de apă merg în continuare; semnalările LIVE nu se actualizează."));
       window.addEventListener("online", () => showToast("Conexiune revenită. Semnalările LIVE se actualizează."));
-      // Acest cod rulează deja în evenimentul window.load de mai sus.
-      // Nu mai atașăm încă un eveniment load (care ar fi ratat).
       if ("serviceWorker" in navigator && location.protocol === "https:") {
-        navigator.serviceWorker.register("./sw.js")
-          .then(() => console.info("Haiduc Bear: Service Worker înregistrat."))
-          .catch((err) => console.error("Haiduc Bear: înregistrarea Service Worker a eșuat:", err));
+        window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
       }
     });
 </script>
-
+<button id="install-button" type="button"
+  style="position:fixed; right:16px; bottom:16px; z-index:10000; border:0; padding:0; background:none; cursor:pointer;">
+  <img src="icon-512.png"
+       alt="Instalează aplicația"
+       style="width:120px; height:120px; border-radius:24px;">
+</button>
   <script>
   let deferredPrompt;
   const installButton = document.getElementById("install-button");
 
-  installButton.hidden = false;
+  installButton.hidden = true;
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
@@ -2179,22 +2163,11 @@
   });
 
   installButton.addEventListener("click", async () => {
-    if (!deferredPrompt) {
-      if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true) {
-        showToast("HAIDUC BEAR este deja instalată pe acest dispozitiv.");
-      } else {
-        showToast("Pentru instalare, deschide meniul browserului și alege «Instalează aplicația» sau «Adaugă la ecranul principal».");
-      }
-      return;
-    }
+    if (!deferredPrompt) return;
 
     deferredPrompt.prompt();
     await deferredPrompt.userChoice;
     deferredPrompt = null;
-  });
-
-  window.addEventListener("appinstalled", () => {
-    showToast("HAIDUC BEAR a fost instalată cu succes.");
     installButton.hidden = true;
   });
 </script>
