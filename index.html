@@ -868,6 +868,7 @@
       let userGpsCoords = null;
       let userGpsMarker = null;
       let activeTrail = null;
+      let activeTrailLine = null;
 
       /* ============================================================
          7. GEOMETRIE & FOCUS TRASEU
@@ -899,6 +900,13 @@
         activeTrail = trail;
         map.fitBounds(L.latLngBounds(trail.coords), { padding: [55, 55] });
 
+        // Evidențiază traseul activ: contur alb + linie groasă colorată
+        if (activeTrailLine) { activeTrailLine.forEach((l) => map.removeLayer(l)); activeTrailLine = null; }
+        activeTrailLine = [
+          L.polyline(trail.coords, { color: "#ffffff", weight: 10, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }).addTo(map),
+          L.polyline(trail.coords, { color: trail.color, weight: 6, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false }).addTo(map)
+        ];
+
         const km = computePolylineKm(trail.coords);
         const card = document.getElementById("selectedTrailDetailsCard");
         const titleEl = document.getElementById("selectedTrailTitle");
@@ -917,6 +925,7 @@
 
       document.getElementById("closeSelectedTrailBtn")?.addEventListener("click", () => {
         activeTrail = null;
+        if (activeTrailLine) { activeTrailLine.forEach((l) => map.removeLayer(l)); activeTrailLine = null; }
         document.getElementById("selectedTrailDetailsCard")?.classList.add("hidden");
       });
 
@@ -979,7 +988,15 @@
 
         filtered.forEach((trail) => {
           if (showTrailsOnMap && Array.isArray(trail.coords) && trail.coords.length >= 2) {
-            const poly = L.polyline(trail.coords, { color: trail.color, weight: 4, opacity: 0.85 }).addTo(trailsGroup);
+            const isUnconfirmed = /neconfirmat/i.test(trail.mark || "");
+            const poly = L.polyline(trail.coords, {
+              color: trail.color,
+              weight: 4,
+              opacity: 0.85,
+              lineCap: "round",
+              lineJoin: "round",
+              dashArray: isUnconfirmed ? "8 8" : null
+            }).addTo(trailsGroup);
             poly.bindPopup(`
               <div class="text-xs space-y-1">
                 <div class="font-extrabold text-slate-900">${escapeHtml(trail.name)}</div>
@@ -1120,6 +1137,8 @@
           if (searchQuery && !normSearch(b.location).includes(searchQuery) && !normSearch(b.type).includes(searchQuery) && !normSearch(b.notes).includes(searchQuery)) return false;
           return true;
         });
+        // Cele mai recente semnalări primele
+        filtered.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 
         document.getElementById("bearsTabCount").textContent = filtered.length;
         if (!filtered.length) {
@@ -1310,7 +1329,9 @@
       }
 
       // Urmărire continuă: alerta de proximitate se actualizează pe măsură ce mergi
+      let gpsWatchRequested = false; // utilizatorul a cerut urmărirea (pauză când app-ul e pe fundal)
       function startGpsWatch() {
+        gpsWatchRequested = true;
         if (gpsWatchId !== null || !("geolocation" in navigator)) return;
         gpsWatchId = navigator.geolocation.watchPosition(
           (pos) => setUserPosition(pos, false),
@@ -1318,6 +1339,7 @@
             if (err && err.code === 1) {
               navigator.geolocation.clearWatch(gpsWatchId);
               gpsWatchId = null;
+              gpsWatchRequested = false;
               showToast(gpsErrorMessage(err));
             }
           },
@@ -1638,6 +1660,25 @@
         }
       });
 
+      // Economie de baterie: pauzează GPS-ul când app-ul e pe fundal
+      document.addEventListener("visibilitychange", () => {
+        if (!("geolocation" in navigator)) return;
+        if (document.hidden) {
+          if (gpsWatchId !== null) {
+            navigator.geolocation.clearWatch(gpsWatchId);
+            gpsWatchId = null;
+          }
+        } else if (gpsWatchRequested) {
+          startGpsWatch();
+        }
+      });
+      window.addEventListener("pagehide", () => {
+        if (gpsWatchId !== null && "geolocation" in navigator) {
+          navigator.geolocation.clearWatch(gpsWatchId);
+          gpsWatchId = null;
+        }
+      });
+
       /* ============================================================
          17. GHID & CHECKLIST RUCSAC MONTAN
          ============================================================ */
@@ -1937,12 +1978,16 @@
         MODAL_IDS.forEach((id) => document.getElementById(id)?.classList.add("hidden"));
       });
 
-      // Curățenie: șterge semnalările mai vechi de 7 zile din baza comună
+      // Curățenie: fiecare client își șterge DOAR propriile semnalări mai vechi de 7 zile
+      // (regulile Firebase permit ștergerea doar de către autor — altfel remove() dă PERMISSION_DENIED)
       setInterval(() => {
         if (!sightingsRef) return;
+        let currentUid = null;
+        try { currentUid = firebase.auth().currentUser?.uid || null; } catch (e) { return; }
+        if (!currentUid) return;
         const maxAgeMs = 7 * 24 * 3600 * 1000;
         Object.entries(cloudSightings).forEach(([id, b]) => {
-          if (b && Number.isFinite(b.timestamp) && Date.now() - b.timestamp > maxAgeMs) {
+          if (b && b.uid === currentUid && Number.isFinite(b.timestamp) && Date.now() - b.timestamp > maxAgeMs) {
             sightingsRef.child(id).remove().catch(() => {});
           }
         });
