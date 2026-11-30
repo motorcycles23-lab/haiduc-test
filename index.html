@@ -131,6 +131,11 @@
           <span class="hidden md:inline">Trimite GPS</span>
         </button>
 
+        <button type="button" id="quickStartGpsNavBtn" class="bg-sky-700 hover:bg-sky-800 text-white border border-sky-800 px-3 py-2 rounded-2xl shadow-md text-xs font-extrabold flex items-center gap-1.5 transition" title="Pornește navigarea pentru traseul selectat">
+          <span>🧭</span>
+          <span>GPS</span>
+        </button>
+
         <button type="button" id="bearAlarmBtn" class="bg-amber-500 hover:bg-amber-600 text-white px-3 py-2 rounded-2xl shadow-md text-xs font-extrabold flex items-center gap-1.5 transition" title="Semnal acustic puternic anti-urs">
           <span>🔊</span>
           <span class="hidden sm:inline">Alarmă</span>
@@ -1003,6 +1008,13 @@
       }
 
       document.getElementById("startGpsNavBtn")?.addEventListener("click", startGpsNavigation);
+      document.getElementById("quickStartGpsNavBtn")?.addEventListener("click", () => {
+        if (!activeTrail) {
+          showToast("Mai întâi selectează un traseu din lista Trasee, apoi apasă GPS.");
+          return;
+        }
+        startGpsNavigation();
+      });
       document.getElementById("stopGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
       document.getElementById("closeGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
       document.getElementById("centerGpsNavBtn")?.addEventListener("click", () => {
