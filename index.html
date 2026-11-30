@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ro">
 <head>
   <meta charset="UTF-8" />
@@ -63,6 +63,24 @@
     </div>
     <button type="button" id="closeProximityBannerBtn" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center justify-center shrink-0">✕</button>
   </div>
+
+  <!-- Panou Navigare GPS HAIDUC BEAR -->
+  <section id="gpsNavigationPanel" class="hidden fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:w-[390px] z-[700] bg-white/97 backdrop-blur-md rounded-2xl shadow-2xl border border-sky-200 p-3 space-y-2">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0"><div class="text-[10px] uppercase tracking-wider font-extrabold text-sky-700">Navigare GPS · HAIDUC BEAR</div><div id="gpsNavTitle" class="font-extrabold text-sm text-slate-900 leading-snug">Traseu selectat</div></div>
+      <button type="button" id="closeGpsNavBtn" class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 font-bold shrink-0" aria-label="Închide navigarea">✕</button>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div class="rounded-xl bg-sky-50 border border-sky-100 p-2"><div class="text-[10px] text-sky-700 font-bold">DISTANȚĂ RĂMASĂ</div><div id="gpsNavDistance" class="text-lg font-black text-slate-900">—</div></div>
+      <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-2"><div class="text-[10px] text-emerald-700 font-bold">TIMP ESTIMAT</div><div id="gpsNavEta" class="text-lg font-black text-slate-900">—</div></div>
+    </div>
+    <div id="gpsNavStatus" class="text-xs font-semibold text-slate-700" aria-live="polite">Se așteaptă poziția GPS…</div>
+    <div id="gpsNavAccuracy" class="text-[10px] text-slate-500">Estimare orientativă; nu înlocuiește marcajele și harta oficială.</div>
+    <div class="flex gap-2">
+      <button type="button" id="stopGpsNavBtn" class="flex-1 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold">■ Oprește navigarea</button>
+      <button type="button" id="centerGpsNavBtn" class="py-2 px-3 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold">◎ Hartă</button>
+    </div>
+  </section>
 
   <!-- Bara de sus (Căutare + Filtre + Acțiuni rapide) -->
   <div class="fixed top-3 left-3 right-3 z-[500] flex flex-col gap-2 pointer-events-none">
@@ -197,6 +215,9 @@
         <div class="flex items-center gap-2 pt-1">
           <button type="button" id="centerSelectedTrailBtn" class="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition">
             🎯 Centrează traseu
+          </button>
+          <button type="button" id="startGpsNavBtn" class="py-1.5 px-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold transition">
+            🧭 Navighează GPS
           </button>
           <button type="button" id="reportOnSelectedTrailBtn" class="py-1.5 px-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold transition">
             🐻 Alertă pe traseu
@@ -859,6 +880,10 @@
       let userGpsCoords = null;
       let userGpsMarker = null;
       let activeTrail = null;
+      let gpsNavigationTrail = null;
+      let gpsNavigationActive = false;
+      let gpsNavigationLine = null;
+      let gpsNavigationTarget = null;
 
       /* ============================================================
          7. GEOMETRIE & FOCUS TRASEU
@@ -880,6 +905,110 @@
         }
         return total;
       }
+
+      // Proiectează poziția pe cea mai apropiată porțiune a traseului și calculează
+      // distanța rămasă până la capătul cel mai apropiat. Nu creează rute prin afara potecii.
+      function nearestRouteProgress(userLat, userLng, coords) {
+        if (!Array.isArray(coords) || coords.length < 2) return null;
+        const cumulative = [0];
+        for (let i = 1; i < coords.length; i++) cumulative[i] = cumulative[i - 1] + distanceKm(coords[i-1][0], coords[i-1][1], coords[i][0], coords[i][1]);
+        let best = null;
+        for (let i = 0; i < coords.length - 1; i++) {
+          const a = coords[i], b = coords[i + 1];
+          const meanLat = (a[0] + b[0] + userLat) / 3;
+          const scaleX = 111.32 * Math.cos(meanLat * Math.PI / 180), scaleY = 110.57;
+          const ax = (a[1] - userLng) * scaleX, ay = (a[0] - userLat) * scaleY;
+          const bx = (b[1] - userLng) * scaleX, by = (b[0] - userLat) * scaleY;
+          const dx = bx - ax, dy = by - ay;
+          const denom = dx * dx + dy * dy;
+          const t = denom ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / denom)) : 0;
+          const px = ax + t * dx, py = ay + t * dy;
+          const offRouteKm = Math.sqrt(px * px + py * py);
+          const segmentKm = cumulative[i + 1] - cumulative[i];
+          const along = cumulative[i] + segmentKm * t;
+          if (!best || offRouteKm < best.offRouteKm) best = { offRouteKm, along, totalKm: cumulative[cumulative.length - 1] };
+        }
+        if (!best) return null;
+        const toStart = best.along, toEnd = best.totalKm - best.along;
+        best.remainingKm = Math.min(toStart, toEnd);
+        best.destinationEnd = toStart <= toEnd ? "start" : "finish";
+        return best;
+      }
+
+      function formatNavDuration(hours) {
+        const mins = Math.max(1, Math.round(hours * 60));
+        if (mins < 60) return `~${mins} min`;
+        const h = Math.floor(mins / 60), m = mins % 60;
+        return `~${h} h${m ? ` ${m} min` : ""}`;
+      }
+
+      function updateGpsNavigation(pos) {
+        if (!gpsNavigationActive || !gpsNavigationTrail) return;
+        const c = pos.coords;
+        const progress = nearestRouteProgress(c.latitude, c.longitude, gpsNavigationTrail.coords);
+        if (!progress) return;
+        const distanceEl = document.getElementById("gpsNavDistance");
+        const etaEl = document.getElementById("gpsNavEta");
+        const statusEl = document.getElementById("gpsNavStatus");
+        const accuracyEl = document.getElementById("gpsNavAccuracy");
+        distanceEl.textContent = progress.remainingKm < 1 ? `${Math.round(progress.remainingKm * 1000)} m` : `${progress.remainingKm.toFixed(1)} km`;
+        // Ritm conservator generic; altitudinea, terenul și pauzele nu sunt cunoscute.
+        etaEl.textContent = formatNavDuration(progress.remainingKm / 2.5);
+        const offM = Math.round(progress.offRouteKm * 1000);
+        if (offM > 120) {
+          statusEl.textContent = `⚠️ Ești la aproximativ ${offM} m de linia orientativă a traseului. Oprește-te într-un loc sigur și verifică marcajele.`;
+          statusEl.className = "text-xs font-extrabold text-red-700";
+        } else if (progress.remainingKm < 0.03) {
+          statusEl.textContent = "🏁 Ai ajuns la capătul apropiat al traseului selectat. Verifică terenul și indicatoarele.";
+          statusEl.className = "text-xs font-extrabold text-emerald-700";
+        } else {
+          statusEl.textContent = `✓ Ești aproape de linia traseului (abatere estimată ${offM} m). Urmează marcajul din teren.`;
+          statusEl.className = "text-xs font-semibold text-emerald-800";
+        }
+        accuracyEl.textContent = `Precizie GPS: ±${Math.round(c.accuracy || 0)} m · Timpul este orientativ (ritm calculat la 2,5 km/h), fără corecție pentru pantă și pauze.`;
+      }
+
+      function startGpsNavigation() {
+        const trail = activeTrail;
+        if (!trail || !Array.isArray(trail.coords) || trail.coords.length < 2) {
+          showToast("Navigarea este indisponibilă: traseul nu are coordonate GPS suficiente. Nu vom inventa o rută.");
+          return;
+        }
+        if (!navigator.geolocation) { showToast("Telefonul/browserul nu oferă acces la GPS."); return; }
+        gpsNavigationTrail = trail;
+        gpsNavigationActive = true;
+        document.getElementById("gpsNavTitle").textContent = trail.name;
+        document.getElementById("gpsNavigationPanel").classList.remove("hidden");
+        document.getElementById("gpsNavStatus").textContent = "Se caută poziția GPS… Așteaptă într-un loc cu cer deschis.";
+        document.getElementById("gpsNavDistance").textContent = "—";
+        document.getElementById("gpsNavEta").textContent = "—";
+        if (gpsNavigationLine) map.removeLayer(gpsNavigationLine);
+        gpsNavigationLine = L.polyline(trail.coords, { color: "#0ea5e9", weight: 7, opacity: 0.9, dashArray: "10 7" }).addTo(map);
+        map.fitBounds(gpsNavigationLine.getBounds(), { padding: [55, 55] });
+        startGpsWatch();
+        navigator.geolocation.getCurrentPosition((pos) => {
+          setUserPosition(pos, true);
+          updateGpsNavigation(pos);
+        }, (err) => {
+          document.getElementById("gpsNavStatus").textContent = gpsErrorMessage(err);
+          document.getElementById("gpsNavStatus").className = "text-xs font-extrabold text-red-700";
+        }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
+      }
+
+      function stopGpsNavigation() {
+        gpsNavigationActive = false;
+        gpsNavigationTrail = null;
+        if (gpsNavigationLine) { map.removeLayer(gpsNavigationLine); gpsNavigationLine = null; }
+        document.getElementById("gpsNavigationPanel").classList.add("hidden");
+      }
+
+      document.getElementById("startGpsNavBtn")?.addEventListener("click", startGpsNavigation);
+      document.getElementById("stopGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
+      document.getElementById("closeGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
+      document.getElementById("centerGpsNavBtn")?.addEventListener("click", () => {
+        if (userGpsCoords) map.setView([userGpsCoords.lat, userGpsCoords.lng], 15);
+        else if (gpsNavigationLine) map.fitBounds(gpsNavigationLine.getBounds(), { padding: [55, 55] });
+      });
 
       function focusTrail(trail) {
         if (!trail) return;
@@ -1285,6 +1414,7 @@
         }
         if (centerMap) map.setView([latitude, longitude], 14);
         checkBearProximity(latitude, longitude);
+        updateGpsNavigation(pos);
       }
 
       // Urmărire continuă: alerta de proximitate se actualizează pe măsură ce mergi
@@ -1297,6 +1427,9 @@
               navigator.geolocation.clearWatch(gpsWatchId);
               gpsWatchId = null;
               showToast(gpsErrorMessage(err));
+              if (gpsNavigationActive) document.getElementById("gpsNavStatus").textContent = gpsErrorMessage(err);
+            } else if (gpsNavigationActive) {
+              document.getElementById("gpsNavStatus").textContent = gpsErrorMessage(err);
             }
           },
           { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 }
