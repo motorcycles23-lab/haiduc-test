@@ -1240,13 +1240,26 @@
         origStopGpsNavigation();
       };
 
-            document.getElementById("startGpsNavBtn")?.addEventListener("click", startGpsNavigation);
+      document.getElementById("startGpsNavBtn")?.addEventListener("click", startGpsNavigation);
       document.getElementById("stopGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
       document.getElementById("closeGpsNavBtn")?.addEventListener("click", stopGpsNavigation);
       document.getElementById("centerGpsNavBtn")?.addEventListener("click", () => {
         if (userGpsCoords) map.setView([userGpsCoords.lat, userGpsCoords.lng], 15);
         else if (gpsNavigationLine) map.fitBounds(gpsNavigationLine.getBounds(), { padding: [55, 55] });
       });
+
+      function getTrailLandmarkCoords(trail) {
+        if (!trail || !Array.isArray(trail.coords) || !trail.coords.length) return null;
+        const last = trail.coords[trail.coords.length - 1];
+        if (Array.isArray(last) && last.length >= 2 && Number.isFinite(last[0]) && Number.isFinite(last[1])) {
+          return [Number(last[0]), Number(last[1])];
+        }
+        const first = trail.coords[0];
+        if (Array.isArray(first) && first.length >= 2 && Number.isFinite(first[0]) && Number.isFinite(first[1])) {
+          return [Number(first[0]), Number(first[1])];
+        }
+        return null;
+      }
 
       function focusTrail(trail) {
         if (!trail) return;
@@ -1258,6 +1271,7 @@
         map.fitBounds(L.latLngBounds(trail.coords), { padding: [55, 55] });
 
         const km = computePolylineKm(trail.coords);
+        const estWalk = formatNavDuration(km / 2.5);
         const card = document.getElementById("selectedTrailDetailsCard");
         const titleEl = document.getElementById("selectedTrailTitle");
         const metaEl = document.getElementById("selectedTrailMeta");
@@ -1266,7 +1280,8 @@
           metaEl.innerHTML = `
             <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200">${escapeHtml(trail.massif)}</span>
             <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200">📏 ~${km.toFixed(1)} km</span>
-            <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200">⏱️ ${escapeHtml(trail.duration)}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200">⏱️ Ghid: ${escapeHtml(trail.duration)}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200">🚶 Estimare mers: ${escapeHtml(estWalk)}</span>
             <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200">${escapeHtml(trail.difficulty)}</span>
           `;
           card.classList.remove("hidden");
@@ -1336,17 +1351,34 @@
         }
 
         filtered.forEach((trail) => {
-          if (showTrailsOnMap && Array.isArray(trail.coords) && trail.coords.length >= 2) {
+          const hasLine = Array.isArray(trail.coords) && trail.coords.length >= 2;
+          const landmark = getTrailLandmarkCoords(trail);
+          const km = hasLine ? computePolylineKm(trail.coords) : null;
+          const estWalk = km !== null ? formatNavDuration(km / 2.5) : null;
+
+          if (showTrailsOnMap && hasLine) {
             const poly = L.polyline(trail.coords, { color: trail.color, weight: 4, opacity: 0.85 }).addTo(trailsGroup);
-            poly.bindPopup(`
-              <div class="text-xs space-y-1">
+            const popupHtml = `
+              <div class="text-xs space-y-1.5 min-w-[200px]">
                 <div class="font-extrabold text-slate-900">${escapeHtml(trail.name)}</div>
                 <div class="text-slate-600">Masiv: <strong>${escapeHtml(trail.massif)}</strong> · Marcaj: <strong>${escapeHtml(trail.mark)}</strong></div>
-                <div class="text-slate-600">Durată: <strong>${escapeHtml(trail.duration)}</strong> · Dificultate: <strong>${escapeHtml(trail.difficulty)}</strong></div>
+                <div class="text-slate-600">Durată ghid: <strong>${escapeHtml(trail.duration)}</strong>${estWalk ? ` · Estimare: <strong>${escapeHtml(estWalk)}</strong>` : ""} · Dificultate: <strong>${escapeHtml(trail.difficulty)}</strong></div>
                 ${trail.note ? `<div class="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">⚠️ ${escapeHtml(trail.note)}</div>` : ""}
-                ${(Array.isArray(trail.coords) && trail.coords.length >= 2) ? `<button type="button" onclick="window.startTrailNavigationById(${JSON.stringify(trail.id).replace(/"/g, '&quot;')})" class="mt-1.5 w-full py-1.5 px-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-extrabold text-[11px] text-center cursor-pointer">🧭 Navighează GPS pe traseu</button>` : ""}
+                <button type="button" onclick="window.startTrailNavigationById(${JSON.stringify(trail.id).replace(/"/g, '&quot;')})" class="mt-1.5 w-full py-1.5 px-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-extrabold text-[11px] text-center cursor-pointer">🧭 Navighează GPS pe traseu</button>
+                ${landmark ? `<button type="button" onclick="window.navigateToLocation(${landmark[0]}, ${landmark[1]}, ${JSON.stringify(trail.name).replace(/"/g, '&quot;')})" class="mt-1 w-full py-1.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-[11px] text-center cursor-pointer">📍 Du-mă la punctul de reper (GPS)</button>` : ""}
               </div>
-            `);
+            `;
+            poly.bindPopup(popupHtml);
+
+            if (landmark) {
+              const pinIcon = L.divIcon({
+                className: "",
+                html: `<div class="w-7 h-7 rounded-full text-white border-2 border-white shadow-md flex items-center justify-center text-xs font-extrabold" style="background:${escapeHtml(trail.color)}">🥾</div>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+              });
+              L.marker(landmark, { icon: pinIcon }).addTo(trailsGroup).bindPopup(popupHtml);
+            }
           }
 
           const card = document.createElement("div");
@@ -1356,16 +1388,17 @@
               <div class="font-bold text-xs text-slate-900 leading-snug">${escapeHtml(trail.name)}</div>
               <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 shrink-0">${escapeHtml(trail.massif)}</span>
             </div>
-            <div class="flex items-center gap-2 mt-1.5 text-[11px] text-slate-600">
+            <div class="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] text-slate-600">
               <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${escapeHtml(trail.color)}"></span>
               <span>${escapeHtml(trail.mark)}</span>
               <span>•</span>
               <span>⏱️ ${escapeHtml(trail.duration)}</span>
+              ${estWalk ? `<span>•</span><span>🚶 ~${escapeHtml(estWalk)}</span>` : ""}
               <span>•</span>
               <span>${escapeHtml(trail.difficulty)}</span>
             </div>
             ${trail.note ? `<div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 mt-1.5">⚠️ ${escapeHtml(trail.note)}</div>` : ""}
-            ${!(Array.isArray(trail.coords) && trail.coords.length >= 2) ? `<div class="text-[10px] text-slate-500 mt-1">📍 Linia traseului nu este încă pe hartă.</div>` : ""}
+            ${!hasLine ? `<div class="text-[10px] text-slate-500 mt-1">📍 Linia traseului nu este încă pe hartă.</div>` : ""}
           `;
           card.addEventListener("click", () => focusTrail(trail));
           container.appendChild(card);
