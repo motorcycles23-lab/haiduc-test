@@ -509,8 +509,16 @@
     <div id="splashCenterBadge" class="absolute bottom-24 left-0 right-0 justify-center pointer-events-none" style="display:flex;">
       <span class="text-[11px] font-bold tracking-wider uppercase text-white/90 bg-black/35 backdrop-blur-sm rounded-full px-3 py-1">Hartă montană · Monitorizare urși</span>
     </div>
-    <div class="absolute bottom-8 left-0 right-0 flex justify-center px-4" style="padding-bottom: env(safe-area-inset-bottom, 0px);">
-      <button type="button" id="enterAppBtn" class="bg-[#143624] hover:bg-[#1c4a31] text-white font-extrabold text-sm rounded-2xl px-8 py-3 shadow-2xl border border-white/20 transition">Intră în aplicație</button>
+    <div class="absolute bottom-8 left-0 right-0 flex flex-col sm:flex-row items-center justify-center gap-3 px-4" style="padding-bottom: env(safe-area-inset-bottom, 0px);">
+      <button type="button" id="enterAppBtn" class="w-full max-w-[240px] sm:w-auto bg-[#143624] hover:bg-[#1c4a31] active:scale-[0.98] text-white font-extrabold text-sm rounded-2xl px-7 py-3.5 shadow-2xl border border-white/25 transition">
+        Intră în aplicație
+      </button>
+      <button type="button" id="install-button" class="w-full max-w-[240px] sm:w-auto bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-[#143624] font-extrabold text-sm rounded-2xl px-6 py-3.5 shadow-2xl border border-white/40 transition flex items-center justify-center gap-2">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+        </svg>
+        <span>Descarcă aplicația</span>
+      </button>
     </div>
     <input type="file" id="splashPhotoUploadInput" accept="image/png,image/jpeg,image/webp" class="hidden" />
   </div>
@@ -2105,10 +2113,10 @@
       });
       openBrandLogoBtn.addEventListener("click", () => splashScreen.classList.remove("hidden"));
 
-      // Ecranul de pornire se închide singur după 3,5 secunde (sau imediat, la apăsarea butonului)
-      setTimeout(() => {
+      // Ecranul de pornire se închide singur după 7 secunde (dacă utilizatorul nu apasă pe instalare)
+      window.__hbSplashTimer = setTimeout(() => {
         if (!splashScreen.classList.contains("hidden")) document.getElementById("enterAppBtn").click();
-      }, 3500);
+      }, 7000);
       document.getElementById("closeBrandLogoModalBtn").addEventListener("click", () => brandLogoModal.classList.add("hidden"));
 
       /* ============================================================
@@ -2144,32 +2152,64 @@
       }
     });
 </script>
-<button id="install-button" type="button"
-  style="position:fixed; right:16px; bottom:16px; z-index:10000; border:0; padding:0; background:none; cursor:pointer;">
-  <img src="icon-512.png"
-       alt="Instalează aplicația"
-       style="width:120px; height:120px; border-radius:24px;">
-</button>
-  <script>
-  let deferredPrompt;
-  const installButton = document.getElementById("install-button");
+<script>
+  (function () {
+    let deferredPrompt = null;
+    const installButton = document.getElementById("install-button");
+    if (!installButton) return;
 
-  installButton.hidden = true;
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
 
-  window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    deferredPrompt = event;
-    installButton.hidden = false;
-  });
+    if (isStandalone) {
+      installButton.style.display = "none";
+      return;
+    }
 
-  installButton.addEventListener("click", async () => {
-    if (!deferredPrompt) return;
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredPrompt = event;
+      installButton.style.display = "flex";
+    });
 
-    deferredPrompt.prompt();
-    await deferredPrompt.userChoice;
-    deferredPrompt = null;
-    installButton.hidden = true;
-  });
+    window.addEventListener("appinstalled", () => {
+      deferredPrompt = null;
+      installButton.style.display = "none";
+    });
+
+    installButton.addEventListener("click", async () => {
+      if (window.__hbSplashTimer) {
+        clearTimeout(window.__hbSplashTimer);
+        window.__hbSplashTimer = null;
+      }
+
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          installButton.style.display = "none";
+        }
+        deferredPrompt = null;
+        return;
+      }
+
+      const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+      if (isIos) {
+        alert(
+          "Pentru a descărca aplicația pe iPhone:\n\n" +
+          "1. Apasă pe butonul Distribuie (pătratul cu săgeată în sus) din bara de jos Safari.\n" +
+          "2. Alege «Adaugă pe ecranul principal» (Add to Home Screen).\n" +
+          "3. Apasă «Adaugă»."
+        );
+      } else {
+        alert(
+          "Pentru a descărca aplicația pe telefon:\n\n" +
+          "Deschide meniul browserului (⋮) din colțul dreapta-sus și apasă pe «Instalează aplicația» sau «Adaugă pe ecranul principal»."
+        );
+      }
+    });
+  })();
 </script>
 </body>
 </html>
