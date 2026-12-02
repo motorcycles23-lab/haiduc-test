@@ -299,8 +299,17 @@
     </div>
     </div>
 
-    <!-- Rândul de jos: buton meniu + butonul principal -->
+    <!-- Panou filtre rapide (se deschide din butonul ⚙️ Filtre) -->
+    <div id="bottomFilterPanel" class="hidden flex-wrap justify-end gap-1.5 max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md p-2 rounded-2xl shadow-xl border border-slate-200"></div>
+
+    <!-- Rândul de jos: buton filtre + buton meniu + butonul principal -->
     <div class="flex items-center gap-2">
+      <button type="button" id="toggleFilterMenuBtn" title="Filtrează harta" aria-expanded="false" class="h-11 px-3 rounded-2xl bg-[#143624] hover:bg-[#1c4a32] text-white border border-emerald-900/30 shadow-lg flex items-center justify-center gap-1.5 text-xs font-extrabold transition active:scale-95">
+        <span>⚙️</span>
+        <span>Filtre</span>
+        <span id="activeFilterBadge" style="display:none;" class="bg-white/25 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold max-w-[90px] truncate"></span>
+      </button>
+
       <button type="button" id="toggleQuickMenuBtn" title="Instrumente și straturi hartă" aria-expanded="false" class="w-11 h-11 rounded-2xl bg-white/95 hover:bg-slate-50 text-slate-800 border border-slate-200 shadow-lg flex items-center justify-center text-lg font-bold transition active:scale-95">
         <span id="quickMenuIcon">☰</span>
       </button>
@@ -963,15 +972,33 @@
         // Ritm conservator generic; altitudinea, terenul și pauzele nu sunt cunoscute.
         etaEl.textContent = formatNavDuration(progress.remainingKm / 2.5);
         const offM = Math.round(progress.offRouteKm * 1000);
-        if (offM > 120) {
-          statusEl.textContent = `⚠️ Ești la aproximativ ${offM} m de linia orientativă a traseului. Oprește-te într-un loc sigur și verifică marcajele.`;
-          statusEl.className = "text-xs font-extrabold text-red-700";
-        } else if (progress.remainingKm < 0.03) {
-          statusEl.textContent = "🏁 Ai ajuns la capătul apropiat al traseului selectat. Verifică terenul și indicatoarele.";
-          statusEl.className = "text-xs font-extrabold text-emerald-700";
+        const navPanelEl = document.getElementById("gpsNavigationPanel");
+        if (offM > 50) {
+          const now = Date.now();
+          if (!window._lastOffRouteVibe || now - window._lastOffRouteVibe > 12000) {
+            if ("vibrate" in navigator) {
+              navigator.vibrate([400, 150, 400, 150, 600]);
+            }
+            window._lastOffRouteVibe = now;
+          }
+          statusEl.textContent = `⚠️ ABATERE TRASEU (${offM} m)! Oprește-te într-un loc sigur și verifică marcajele.`;
+          statusEl.className = "text-xs font-extrabold text-red-700 animate-pulse";
+          if (navPanelEl) {
+            navPanelEl.classList.remove("border-sky-200");
+            navPanelEl.classList.add("border-red-500", "ring-2", "ring-red-400");
+          }
         } else {
-          statusEl.textContent = `✓ Ești aproape de linia traseului (abatere estimată ${offM} m). Urmează marcajul din teren.`;
-          statusEl.className = "text-xs font-semibold text-emerald-800";
+          if (navPanelEl) {
+            navPanelEl.classList.remove("border-red-500", "ring-2", "ring-red-400");
+            navPanelEl.classList.add("border-sky-200");
+          }
+          if (progress.remainingKm < 0.03) {
+            statusEl.textContent = "🏁 Ai ajuns la capătul apropiat al traseului selectat. Verifică terenul și indicatoarele.";
+            statusEl.className = "text-xs font-extrabold text-emerald-700";
+          } else {
+            statusEl.textContent = `✓ Ești aproape de linia traseului (abatere estimată ${offM} m). Urmează marcajul din teren.`;
+            statusEl.className = "text-xs font-semibold text-emerald-800";
+          }
         }
         accuracyEl.textContent = `Precizie GPS: ±${Math.round(c.accuracy || 0)} m · Timpul este orientativ (ritm calculat la 2,5 km/h), fără corecție pentru pantă și pauze.`;
       }
@@ -985,6 +1012,10 @@
         if (!navigator.geolocation) { showToast("Telefonul/browserul nu oferă acces la GPS."); return; }
         gpsNavigationTrail = trail;
         gpsNavigationActive = true;
+        window._lastOffRouteVibe = 0;
+        if ("vibrate" in navigator) {
+          try { navigator.vibrate(40); } catch (e) {}
+        }
         document.getElementById("gpsNavTitle").textContent = trail.name;
         document.getElementById("gpsNavigationPanel").classList.remove("hidden");
         document.getElementById("gpsNavStatus").textContent = "Se caută poziția GPS… Așteaptă într-un loc cu cer deschis.";
@@ -1309,52 +1340,55 @@
         renderShelters();
         renderBears();
       }
-/* ============================================================
-         FILTRE COLAPSABILE — buton ⚙️ Filtre
+      /* ============================================================
+         FILTRE COLAPSABILE — buton ⚙️ Filtre în dreapta-jos
          ============================================================ */
       (function () {
-        const firstChip = document.querySelector(".filter-chip");
-        if (!firstChip) return;
-        const chipsRow = firstChip.parentElement;
-        if (!chipsRow || !chipsRow.parentElement) return;
+        const chips = Array.from(document.querySelectorAll(".filter-chip"));
+        const panel = document.getElementById("bottomFilterPanel");
+        const btn = document.getElementById("toggleFilterMenuBtn");
+        const badge = document.getElementById("activeFilterBadge");
+        if (!chips.length || !panel || !btn) return;
 
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.title = "Arată/ascunde filtrele";
-        btn.className = "bg-[#143624] text-white px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap transition active:scale-95";
-        btn.innerHTML = '<span>⚙️</span><span>Filtre</span>';
-        const badge = document.createElement("span");
-        badge.style.display = "none";
-        badge.className = "bg-white/25 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold max-w-[110px] truncate";
-        btn.appendChild(badge);
-
-        const holder = document.createElement("div");
-        holder.className = "pointer-events-auto flex items-center gap-1.5";
-        chipsRow.parentElement.insertBefore(holder, chipsRow);
-        holder.appendChild(btn);
-        holder.appendChild(chipsRow);
-        chipsRow.style.display = "none";
-
-        function setOpen(open) {
-          chipsRow.style.display = open ? "flex" : "none";
+        const oldRow = chips[0].parentElement;
+        chips.forEach((chip) => panel.appendChild(chip));
+        if (oldRow && !oldRow.children.length) {
+          oldRow.remove();
         }
 
-        btn.addEventListener("click", () => {
-          setOpen(chipsRow.style.display === "none");
+        function setFilterPanelOpen(open) {
+          panel.classList.toggle("hidden", !open);
+          panel.classList.toggle("flex", open);
+          btn.setAttribute("aria-expanded", String(open));
+        }
+
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const willOpen = panel.classList.contains("hidden");
+          const qPanel = document.getElementById("quickMenuPanel");
+          const qIcon = document.getElementById("quickMenuIcon");
+          const qBtn = document.getElementById("toggleQuickMenuBtn");
+          if (willOpen && qPanel && !qPanel.classList.contains("hidden")) {
+            qPanel.classList.add("hidden");
+            qPanel.classList.remove("flex");
+            if (qIcon) qIcon.textContent = "☰";
+            if (qBtn) qBtn.setAttribute("aria-expanded", "false");
+          }
+          setFilterPanelOpen(willOpen);
         });
 
         document.addEventListener("click", (e) => {
           const chip = e.target.closest ? e.target.closest(".filter-chip") : null;
           if (chip) {
-            setOpen(false);
+            setFilterPanelOpen(false);
             if (chip.dataset.filter === "all") {
               badge.style.display = "none";
             } else {
               badge.textContent = chip.textContent.trim();
               badge.style.display = "inline-block";
             }
-          } else if (!holder.contains(e.target)) {
-            setOpen(false);
+          } else if (!panel.contains(e.target) && !btn.contains(e.target)) {
+            setFilterPanelOpen(false);
           }
         });
       })();
