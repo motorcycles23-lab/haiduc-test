@@ -48,6 +48,17 @@
       70% { transform: scale(1.65); opacity: 0; }
       100% { transform: scale(1.65); opacity: 0; }
     }
+  
+    body.hb-nav-active .hb-bottom-cluster,
+    body.hb-nav-active .hb-zoom {
+      bottom: calc(12.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    @media (max-width: 639px) {
+      body.hb-nav-active .hb-bottom-cluster,
+      body.hb-nav-active .hb-zoom {
+        bottom: calc(14rem + env(safe-area-inset-bottom, 0px)) !important;
+      }
+    }
   </style>
 </head>
 <body class="bg-slate-900 text-slate-900">
@@ -1063,6 +1074,7 @@
           try { navigator.vibrate(50); } catch (e) {}
         }
         document.getElementById("gpsNavTitle").textContent = trail.name;
+        document.body.classList.add("hb-nav-active");
         document.getElementById("gpsNavigationPanel").classList.remove("hidden");
         document.getElementById("gpsNavStatus").textContent = "Se caută poziția GPS… Așteaptă într-un loc cu cer deschis.";
         document.getElementById("gpsNavDistance").textContent = "—";
@@ -1085,7 +1097,9 @@
         gpsNavigationTrail = null;
         offTrailStateActive = false;
         if (gpsNavigationLine) { map.removeLayer(gpsNavigationLine); gpsNavigationLine = null; }
-        document.getElementById("gpsNavigationPanel").classList.add("hidden");
+        document.body.classList.remove("hb-nav-active");
+        const _np = document.getElementById("gpsNavigationPanel");
+        if (_np) { _np.classList.remove("border-red-500", "ring-2", "ring-red-400"); _np.classList.add("border-sky-200", "hidden"); }
       }
 
       let gpsGuidanceBeam = null;
@@ -1291,6 +1305,7 @@
         const etaEl = document.getElementById("gpsNavEta");
 
         if (titleEl) titleEl.textContent = gpsNavigationTarget.title;
+        document.body.classList.add("hb-nav-active");
         if (panelEl) panelEl.classList.remove("hidden");
         if (statusEl) {
           statusEl.textContent = "📡 Se caută poziția GPS și se calculează traseul…";
@@ -1890,7 +1905,7 @@
       document.querySelectorAll("#toggleDrawerBtn").forEach((btn) => {
         btn.addEventListener("click", () => {
           drawerOpen = !drawerOpen;
-          document.getElementById("sideDrawer").style.transform = drawerOpen ? "translateX(0)" : "translateX(-115%)";
+          const _sd = document.getElementById("sideDrawer"); if (_sd) _sd.style.transform = drawerOpen ? "translateX(0)" : "translateX(-115%)";
         });
       });
 
