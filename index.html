@@ -59,11 +59,30 @@
         bottom: calc(14rem + env(safe-area-inset-bottom, 0px)) !important;
       }
     }
+    @keyframes hbAlertSlideDown {
+      0% { transform: translate(-50%, -24px); opacity: 0; }
+      100% { transform: translate(-50%, 0); opacity: 1; }
+    }
+    .hb-new-bear-banner {
+      animation: hbAlertSlideDown 0.3s ease-out forwards;
+    }
   </style>
 </head>
 <body class="bg-slate-900 text-slate-900">
   <!-- Container principal hartă Leaflet -->
   <div id="map" class="fixed inset-0 z-0 w-full h-full"></div>
+
+  <!-- Banner alertă semnalare NOUĂ de urs LIVE -->
+  <div id="newBearAlertBanner" role="alert" aria-live="assertive" class="hidden hb-new-bear-banner fixed top-24 left-1/2 -translate-x-1/2 z-[660] w-[calc(100%-24px)] max-w-md bg-red-600/95 backdrop-blur-md text-white px-4 py-3 rounded-2xl shadow-2xl border-2 border-red-300 flex items-center gap-3">
+    <span class="text-2xl shrink-0 animate-bounce">🐻🚨</span>
+    <div class="flex-1 min-w-0 text-xs leading-snug">
+      <div class="uppercase tracking-wider text-[10px] font-black text-amber-200">⚠️ Alertă nouă pe hartă</div>
+      <div id="newBearAlertTitle" class="font-extrabold text-sm truncate">Urs semnalat</div>
+      <div id="newBearAlertMeta" class="text-[11px] text-red-100 truncate mt-0.5"></div>
+    </div>
+    <button type="button" id="focusNewBearBtn" class="px-2.5 py-1.5 rounded-xl bg-white text-red-700 hover:bg-red-50 font-extrabold text-[11px] shrink-0 shadow">Vezi</button>
+    <button type="button" id="closeNewBearAlertBtn" aria-label="Închide alerta" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center justify-center shrink-0">✕</button>
+  </div>
 
   <!-- Banner alertă proximitate urs (< 1 km) -->
   <div id="proximityBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-[650] bg-red-600/95 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-red-300/40 flex items-center gap-3 max-w-md w-[calc(100%-24px)]">
@@ -812,14 +831,42 @@
         sightingsRef = db.ref("bearSightings");
         setSyncState("connecting", "Se conectează la harta live...");
 
-        // Citire LIVE: orice semnalare adăugată/modificată de oricine apare instant
+        // Citire LIVE: orice semnalare adăugată/modificată de oricine apare instant + alarmă la raport nou
+        let initialSightingsLoaded = false;
+        const knownSightingIds = new Set();
+
         sightingsRef.on("value", (snapshot) => {
           const val = snapshot.val();
           cloudSightings = (val && typeof val === "object") ? val : {};
+
+          const maxAgeMs = 24 * 3600 * 1000;
+          const validEntries = Object.entries(cloudSightings)
+            .map(([id, b]) => ({ ...b, id }))
+            .filter(isValidSighting)
+            .filter((b) => Date.now() - b.timestamp <= maxAgeMs);
+
+          if (!initialSightingsLoaded) {
+            validEntries.forEach((b) => knownSightingIds.add(b.id));
+            initialSightingsLoaded = true;
+          } else {
+            const currentUid = (firebase.auth && firebase.auth().currentUser) ? firebase.auth().currentUser.uid : null;
+            const brandNew = validEntries
+              .filter((b) => !knownSightingIds.has(b.id))
+              .sort((a, b) => b.timestamp - a.timestamp);
+
+            validEntries.forEach((b) => knownSightingIds.add(b.id));
+
+            // Declanșează alarma pentru rapoartele noi trimise de alți utilizatori (sau orice raport nou dacă uid lipsește)
+            const alertTarget = brandNew.find((b) => !currentUid || b.uid !== currentUid) || brandNew[0];
+            if (alertTarget && (!currentUid || alertTarget.uid !== currentUid)) {
+              triggerNewBearAlert(alertTarget);
+            }
+          }
+
           rebuildBearSightings();
           renderBears();
           if (userGpsCoords) checkBearProximity(userGpsCoords.lat, userGpsCoords.lng); // semnalare nouă lângă tine => alertă
-          const cloudCount = Object.keys(cloudSightings).filter((id) => isValidSighting({ ...cloudSightings[id], id })).length;
+          const cloudCount = validEntries.length;
           setSyncState("online", `Hartă LIVE conectată · ${cloudCount} semnalări comune`);
         }, (err) => {
           console.warn("Haiduc Bear: citirea din cloud a eșuat.", err);
@@ -1749,6 +1796,106 @@
           }
         });
       })();
+      /* ============================================================
+         11B. ALARMĂ AUTOMATĂ LA RAPORT NOU DE URS (sunet + vibrație + banner roșu)
+         ============================================================ */
+      let latestNewBearSighting = null;
+      let newBearBannerTimeout = null;
+      let sharedAlertAudioCtx = null;
+
+      function unlockAlertAudio() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          if (!sharedAlertAudioCtx) sharedAlertAudioCtx = new Ctx();
+          if (sharedAlertAudioCtx.state === "suspended") {
+            sharedAlertAudioCtx.resume().catch(() => {});
+          }
+        } catch (e) {}
+      }
+      ["pointerdown", "touchstart", "keydown"].forEach((evt) => {
+        window.addEventListener(evt, unlockAlertAudio, { passive: true });
+      });
+
+      function playNewBearAlertSound() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          if (!sharedAlertAudioCtx) sharedAlertAudioCtx = new Ctx();
+          if (sharedAlertAudioCtx.state === "suspended") {
+            sharedAlertAudioCtx.resume().catch(() => {});
+          }
+          const ctx = sharedAlertAudioCtx;
+          const nowT = ctx.currentTime;
+          // 3 impulsuri scurte de atenționare (fără a lăsa sirena blocată)
+          [0, 0.24, 0.48].forEach((offset, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            const baseFreq = idx === 2 ? 1175 : 880;
+            osc.frequency.setValueAtTime(baseFreq, nowT + offset);
+            osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, nowT + offset + 0.16);
+            gain.gain.setValueAtTime(0.001, nowT + offset);
+            gain.gain.exponentialRampToValueAtTime(0.32, nowT + offset + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, nowT + offset + 0.18);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(nowT + offset);
+            osc.stop(nowT + offset + 0.19);
+          });
+        } catch (e) {
+          console.warn("Haiduc Bear: sunetul alertei nu a putut fi redat.", e);
+        }
+      }
+
+      function triggerNewBearAlert(sighting) {
+        if (!sighting) return;
+        latestNewBearSighting = sighting;
+
+        // 1. Vibrație pe telefon (Android / browsere compatibile)
+        try {
+          if (navigator && typeof navigator.vibrate === "function") {
+            navigator.vibrate([300, 120, 300, 120, 450]);
+          }
+        } catch (e) {}
+
+        // 2. Semnal sonor scurt de alertă
+        playNewBearAlertSound();
+
+        // 3. Banner roșu vizibil sus
+        const banner = document.getElementById("newBearAlertBanner");
+        const titleEl = document.getElementById("newBearAlertTitle");
+        const metaEl = document.getElementById("newBearAlertMeta");
+        if (banner && titleEl && metaEl) {
+          titleEl.textContent = `${sighting.type || "Urs semnalat"} — ${sighting.location}`;
+          let distInfo = "";
+          if (userGpsCoords && Number.isFinite(userGpsCoords.lat) && Number.isFinite(userGpsCoords.lng)) {
+            const km = distanceKm(userGpsCoords.lat, userGpsCoords.lng, sighting.lat, sighting.lng);
+            distInfo = km < 1 ? ` · la ${(km * 1000).toFixed(0)} m de tine` : ` · la ${km.toFixed(1)} km de tine`;
+          }
+          metaEl.textContent = `Acum pe harta LIVE${distInfo}`;
+          banner.classList.remove("hidden");
+
+          if (newBearBannerTimeout) clearTimeout(newBearBannerTimeout);
+          newBearBannerTimeout = setTimeout(() => {
+            banner.classList.add("hidden");
+          }, 15000);
+        }
+      }
+
+      document.getElementById("closeNewBearAlertBtn")?.addEventListener("click", () => {
+        if (newBearBannerTimeout) clearTimeout(newBearBannerTimeout);
+        document.getElementById("newBearAlertBanner")?.classList.add("hidden");
+      });
+
+      document.getElementById("focusNewBearBtn")?.addEventListener("click", () => {
+        if (newBearBannerTimeout) clearTimeout(newBearBannerTimeout);
+        document.getElementById("newBearAlertBanner")?.classList.add("hidden");
+        if (latestNewBearSighting && Number.isFinite(latestNewBearSighting.lat) && Number.isFinite(latestNewBearSighting.lng)) {
+          map.setView([latestNewBearSighting.lat, latestNewBearSighting.lng], 15);
+        }
+      });
+
       /* ============================================================
          12. VERIFICARE PROXIMITATE GPS (< 1 km față de un urs semnalat)
          ============================================================ */
