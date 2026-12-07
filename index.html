@@ -500,6 +500,12 @@
           </div>
           <div id="gearChecklistContainer" class="space-y-1.5"></div>
         </div>
+
+        <div class="pt-1 flex justify-end">
+          <button type="button" id="openOwnerAuthBtn" class="text-[11px] font-semibold text-slate-400 hover:text-slate-700 underline">
+            Administrare aplicație
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -571,6 +577,23 @@
         <button type="button" id="resetBrandLogoBtn" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Emblema implicită</button>
         <button type="button" id="closeBrandLogoModalBtn" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#143624] text-white">Închide</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal autentificare deținător Haiduc Bear -->
+  <div id="ownerAuthModal" class="hidden fixed inset-0 z-[1200] bg-black/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-4 max-w-sm w-full space-y-3 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-slate-900">Mod deținător aplicație</h3>
+        <button type="button" id="closeOwnerAuthModalBtn" class="text-xs font-bold text-slate-500 hover:text-slate-800 px-2 py-1">✕</button>
+      </div>
+      <p id="ownerAuthStatus" class="text-xs text-slate-600">Neautentificat ca deținător.</p>
+      <div id="ownerLoginForm" class="space-y-2">
+        <input type="email" id="ownerEmailInput" placeholder="Email deținător" autocomplete="email" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2" />
+        <input type="password" id="ownerPasswordInput" placeholder="Parolă" autocomplete="current-password" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2" />
+        <button type="button" id="ownerSignInBtn" class="w-full text-xs font-extrabold bg-[#143624] hover:bg-[#1c4a31] text-white rounded-xl py-2.5">Intră ca deținător</button>
+      </div>
+      <button type="button" id="ownerSignOutBtn" class="hidden w-full text-xs font-extrabold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl py-2.5">Deconectare deținător</button>
     </div>
   </div>
 <script>
@@ -814,6 +837,26 @@
         SYNC_STATUS.text.textContent = message;
       }
 
+      const OWNER_EMAIL = "EMAILUL_TAU_DE_DETINATOR@exemplu.com";
+
+      function isOwnerUser(user) {
+        return !!(user && !user.isAnonymous && user.email && user.email.toLowerCase() === OWNER_EMAIL.toLowerCase());
+      }
+
+      function updateOwnerAuthUi(user) {
+        const isOwner = isOwnerUser(user);
+        const statusEl = document.getElementById("ownerAuthStatus");
+        const loginFormEl = document.getElementById("ownerLoginForm");
+        const signOutBtn = document.getElementById("ownerSignOutBtn");
+        if (statusEl) {
+          statusEl.textContent = isOwner
+            ? `Autentificat ca deținător (${user.email}). Poți șterge orice semnalare.`
+            : "Neautentificat ca deținător.";
+        }
+        if (loginFormEl) loginFormEl.classList.toggle("hidden", isOwner);
+        if (signOutBtn) signOutBtn.classList.toggle("hidden", !isOwner);
+      }
+
       let db = null;
       let sightingsRef = null;
       let authReady = null; // promisiune: autentificare anonimă Firebase
@@ -824,10 +867,55 @@
         // Autentificare anonimă: necesară pentru a putea publica semnalări (vezi regulile Firebase)
         authReady = firebase.auth().signInAnonymously();
         authReady.catch((e) => console.warn("Haiduc Bear: autentificarea anonimă a eșuat.", e));
-        // Când se știe cine e utilizatorul, redesenează markerii (ca să apară butonul „Șterge" la semnalările lui)
-        firebase.auth().onAuthStateChanged(() => {
+        // Când se știe cine e utilizatorul, actualizează UI-ul de deținător și redesenează markerii
+        firebase.auth().onAuthStateChanged((user) => {
+          updateOwnerAuthUi(user);
           try { renderBears(); } catch (e) { /* harta încă se inițializează */ }
         });
+
+        const ownerAuthModal = document.getElementById("ownerAuthModal");
+        const openOwnerAuthBtn = document.getElementById("openOwnerAuthBtn");
+        const closeOwnerAuthModalBtn = document.getElementById("closeOwnerAuthModalBtn");
+        const ownerSignInBtn = document.getElementById("ownerSignInBtn");
+        const ownerSignOutBtn = document.getElementById("ownerSignOutBtn");
+
+        if (openOwnerAuthBtn && ownerAuthModal) {
+          openOwnerAuthBtn.addEventListener("click", () => {
+            const guideModalEl = document.getElementById("guideModal");
+            if (guideModalEl) guideModalEl.classList.add("hidden");
+            ownerAuthModal.classList.remove("hidden");
+          });
+        }
+        if (closeOwnerAuthModalBtn && ownerAuthModal) {
+          closeOwnerAuthModalBtn.addEventListener("click", () => ownerAuthModal.classList.add("hidden"));
+        }
+        if (ownerSignInBtn) {
+          ownerSignInBtn.addEventListener("click", () => {
+            const email = (document.getElementById("ownerEmailInput")?.value || "").trim();
+            const pass = document.getElementById("ownerPasswordInput")?.value || "";
+            if (!email || !pass) {
+              showToast("Completează emailul și parola de deținător.");
+              return;
+            }
+            authReady = firebase.auth().signInWithEmailAndPassword(email, pass);
+            authReady
+              .then(() => {
+                if (ownerAuthModal) ownerAuthModal.classList.add("hidden");
+                showToast("Autentificat ca deținător.");
+              })
+              .catch(() => showToast("Autentificarea de deținător a eșuat."));
+          });
+        }
+        if (ownerSignOutBtn) {
+          ownerSignOutBtn.addEventListener("click", () => {
+            firebase.auth().signOut()
+              .then(() => {
+                authReady = firebase.auth().signInAnonymously();
+                return authReady;
+              })
+              .then(() => showToast("Ai ieșit din modul deținător."));
+          });
+        }
         sightingsRef = db.ref("bearSightings");
         setSyncState("connecting", "Se conectează la harta live...");
 
@@ -1664,7 +1752,7 @@
           if (!confirm("Sigur vrei să ștergi această semnalare pentru toți utilizatorii?")) return;
           sightingsRef.child(id).remove()
             .then(() => { map.closePopup(); showToast("Semnalarea a fost ștearsă. 🗑️"); })
-            .catch(() => showToast("Nu s-a putut șterge. Poți șterge doar semnalările trimise de tine, de pe același dispozitiv."));
+            .catch(() => showToast("Nu s-a putut șterge. Doar deținătorul aplicației poate șterge semnalări."));
         });
       });
 
@@ -1690,8 +1778,8 @@
           const sev = bear.severity === "high" || bear.severity === "medium" ? bear.severity : "low";
           const ringColor = sev === "high" ? "bg-red-600" : sev === "medium" ? "bg-amber-500" : "bg-yellow-500";
           const isCloud = !!cloudSightings[bear.id];
-          const currentUid = (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser) ? firebase.auth().currentUser.uid : null;
-          const canDelete = isCloud && !!bear.uid && bear.uid === currentUid;
+          const currentUser = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth().currentUser : null;
+          const canDelete = isCloud && isOwnerUser(currentUser);
           const bearType = escapeHtml(bear.type);
           const bearLoc = escapeHtml(bear.location);
           const bearNotes = escapeHtml(bear.notes || "Atenție sporită pe traseu.");
@@ -1717,7 +1805,7 @@
                   <div class="font-bold text-slate-900">${bearLoc}</div>
                   <div class="text-slate-500">${formatTimeAgo(bear.timestamp)} · ${bear.lat.toFixed(4)}, ${bear.lng.toFixed(4)}</div>
                   <div class="text-slate-700 pt-1">${bearNotes}</div>
-                  ${canDelete ? `<button type="button" data-del-id="${escapeHtml(bear.id)}" class="mt-2 w-full text-[11px] font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg px-2 py-1.5">🗑️ Șterge semnalarea mea</button>` : ''}
+                  ${canDelete ? `<button type="button" data-del-id="${escapeHtml(bear.id)}" class="mt-2 w-full text-[11px] font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg px-2 py-1.5">🗑️ Șterge semnalarea (Deținător)</button>` : ''}
                 </div>
               `);
           }
@@ -1876,12 +1964,49 @@
           metaEl.textContent = `Acum pe harta LIVE${distInfo}`;
           banner.classList.remove("hidden");
 
+          showBrowserBearNotification(sighting, distInfo);
+
           if (newBearBannerTimeout) clearTimeout(newBearBannerTimeout);
           newBearBannerTimeout = setTimeout(() => {
             banner.classList.add("hidden");
           }, 15000);
         }
       }
+
+      function showBrowserBearNotification(sighting, distInfo = "") {
+        try {
+          if (typeof Notification === "undefined") return;
+          if (Notification.permission !== "granted") return;
+          const bodyText = `${sighting.location || "Locație necunoscută"}${distInfo} — apasă pentru a vedea pe hartă.`;
+          const notif = new Notification(`🚨 HAIDUC BEAR: ${sighting.type || "Urs semnalat"}`, {
+            body: bodyText,
+            icon: "icon-192.png",
+            badge: "icon-192.png",
+            tag: "haiduc-bear-urgent-" + (sighting.id || Date.now()),
+            renotify: true,
+            requireInteraction: true
+          });
+          notif.onclick = () => {
+            try {
+              window.focus();
+              if (Number.isFinite(sighting.lat) && Number.isFinite(sighting.lng) && typeof map !== "undefined") {
+                map.setView([sighting.lat, sighting.lng], 14);
+              }
+              notif.close();
+            } catch (e) {}
+          };
+        } catch (e) {}
+      }
+
+      function requestBearNotificationPermissionOnce() {
+        try {
+          if (typeof Notification !== "undefined" && Notification.permission === "default") {
+            Notification.requestPermission().catch(() => {});
+          }
+        } catch (e) {}
+      }
+      document.addEventListener("pointerdown", requestBearNotificationPermissionOnce, { once: true, passive: true });
+      document.addEventListener("keydown", requestBearNotificationPermissionOnce, { once: true });
 
       document.getElementById("closeNewBearAlertBtn")?.addEventListener("click", () => {
         if (newBearBannerTimeout) clearTimeout(newBearBannerTimeout);
