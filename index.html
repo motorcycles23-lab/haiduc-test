@@ -589,11 +589,10 @@
       </div>
       <p id="ownerAuthStatus" class="text-xs text-slate-600">Neautentificat ca deținător.</p>
       <div id="ownerLoginForm" class="space-y-2">
-        <input type="email" id="ownerEmailInput" placeholder="Email deținător" autocomplete="email" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2" />
-        <input type="password" id="ownerPasswordInput" placeholder="Parolă" autocomplete="current-password" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2" />
-        <button type="button" id="ownerSignInBtn" class="w-full text-xs font-extrabold bg-[#143624] hover:bg-[#1c4a31] text-white rounded-xl py-2.5">Intră ca deținător</button>
+        <input type="password" id="ownerPasswordInput" placeholder="Introdu parola de deținător" autocomplete="current-password" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2" />
+        <button type="button" id="ownerSignInBtn" class="w-full text-xs font-extrabold bg-[#143624] hover:bg-[#1c4a31] text-white rounded-xl py-2.5">Deblochează ștergerea semnalărilor</button>
       </div>
-      <button type="button" id="ownerSignOutBtn" class="hidden w-full text-xs font-extrabold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl py-2.5">Deconectare deținător</button>
+      <button type="button" id="ownerSignOutBtn" class="hidden w-full text-xs font-extrabold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl py-2.5">Ieși din modul deținător</button>
     </div>
   </div>
 <script>
@@ -837,10 +836,26 @@
         SYNC_STATUS.text.textContent = message;
       }
 
-      const OWNER_EMAIL = "EMAILUL_TAU_DE_DETINATOR@exemplu.com";
+      const OWNER_DELETE_PASSWORD = "haiduc2026";
+      let ownerPasswordUnlocked = false;
+
+      function verifyOwnerDeletePassword() {
+        if (ownerPasswordUnlocked) return true;
+        const entered = window.prompt("Introdu parola pentru a șterge semnalarea:");
+        if (entered === null) return false;
+        if (entered === OWNER_DELETE_PASSWORD) {
+          ownerPasswordUnlocked = true;
+          updateOwnerAuthUi(firebase.auth ? firebase.auth().currentUser : null);
+          try { renderBears(); } catch (e) {}
+          showToast("Parolă acceptată. Poți șterge semnalările.");
+          return true;
+        }
+        showToast("Parolă incorectă.");
+        return false;
+      }
 
       function isOwnerUser(user) {
-        return !!(user && !user.isAnonymous && user.email && user.email.toLowerCase() === OWNER_EMAIL.toLowerCase());
+        return ownerPasswordUnlocked;
       }
 
       function updateOwnerAuthUi(user) {
@@ -850,7 +865,7 @@
         const signOutBtn = document.getElementById("ownerSignOutBtn");
         if (statusEl) {
           statusEl.textContent = isOwner
-            ? `Autentificat ca deținător (${user.email}). Poți șterge orice semnalare.`
+            ? "Autentificat ca deținător. Poți șterge orice semnalare."
             : "Neautentificat ca deținător.";
         }
         if (loginFormEl) loginFormEl.classList.toggle("hidden", isOwner);
@@ -891,29 +906,31 @@
         }
         if (ownerSignInBtn) {
           ownerSignInBtn.addEventListener("click", () => {
-            const email = (document.getElementById("ownerEmailInput")?.value || "").trim();
-            const pass = document.getElementById("ownerPasswordInput")?.value || "";
-            if (!email || !pass) {
-              showToast("Completează emailul și parola de deținător.");
+            const pass = (document.getElementById("ownerPasswordInput")?.value || "").trim();
+            if (!pass) {
+              showToast("Introdu parola de deținător.");
               return;
             }
-            authReady = firebase.auth().signInWithEmailAndPassword(email, pass);
-            authReady
-              .then(() => {
-                if (ownerAuthModal) ownerAuthModal.classList.add("hidden");
-                showToast("Autentificat ca deținător.");
-              })
-              .catch(() => showToast("Autentificarea de deținător a eșuat."));
+            if (pass === OWNER_DELETE_PASSWORD) {
+              ownerPasswordUnlocked = true;
+              const passInput = document.getElementById("ownerPasswordInput");
+              if (passInput) passInput.value = "";
+              updateOwnerAuthUi(firebase.auth ? firebase.auth().currentUser : null);
+              try { renderBears(); } catch (e) {}
+              if (ownerAuthModal) ownerAuthModal.classList.add("hidden");
+              showToast("Autentificat ca deținător. Poți șterge semnalările.");
+            } else {
+              showToast("Parolă incorectă.");
+            }
           });
         }
         if (ownerSignOutBtn) {
           ownerSignOutBtn.addEventListener("click", () => {
-            firebase.auth().signOut()
-              .then(() => {
-                authReady = firebase.auth().signInAnonymously();
-                return authReady;
-              })
-              .then(() => showToast("Ai ieșit din modul deținător."));
+            ownerPasswordUnlocked = false;
+            updateOwnerAuthUi(firebase.auth ? firebase.auth().currentUser : null);
+            try { renderBears(); } catch (e) {}
+            if (ownerAuthModal) ownerAuthModal.classList.add("hidden");
+            showToast("Ai ieșit din modul deținător.");
           });
         }
         sightingsRef = db.ref("bearSightings");
@@ -1741,7 +1758,7 @@
       /* ============================================================
          11. RANDARE SEMNALĂRI URȘI (cloud + implicite, input escapat)
          ============================================================ */
-      // Ștergerea propriei semnalări (permisă de regulile Firebase doar autorului)
+      // Ștergerea semnalării cu parola de deținător (haiduc2026)
       map.on("popupopen", (ev) => {
         const el = ev.popup && ev.popup.getElement ? ev.popup.getElement() : null;
         const btn = el ? el.querySelector("[data-del-id]") : null;
@@ -1749,10 +1766,11 @@
         btn.addEventListener("click", () => {
           const id = btn.dataset.delId;
           if (!id || !sightingsRef) return;
+          if (!verifyOwnerDeletePassword()) return;
           if (!confirm("Sigur vrei să ștergi această semnalare pentru toți utilizatorii?")) return;
           sightingsRef.child(id).remove()
             .then(() => { map.closePopup(); showToast("Semnalarea a fost ștearsă. 🗑️"); })
-            .catch(() => showToast("Nu s-a putut șterge. Doar deținătorul aplicației poate șterge semnalări."));
+            .catch(() => showToast("Nu s-a putut șterge. Verifică regulile Firebase pentru bearSightings."));
         });
       });
 
@@ -1778,8 +1796,7 @@
           const sev = bear.severity === "high" || bear.severity === "medium" ? bear.severity : "low";
           const ringColor = sev === "high" ? "bg-red-600" : sev === "medium" ? "bg-amber-500" : "bg-yellow-500";
           const isCloud = !!cloudSightings[bear.id];
-          const currentUser = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth().currentUser : null;
-          const canDelete = isCloud && isOwnerUser(currentUser);
+          const canDelete = isCloud;
           const bearType = escapeHtml(bear.type);
           const bearLoc = escapeHtml(bear.location);
           const bearNotes = escapeHtml(bear.notes || "Atenție sporită pe traseu.");
