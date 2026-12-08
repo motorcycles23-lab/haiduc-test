@@ -1765,12 +1765,19 @@
         if (!btn) return;
         btn.addEventListener("click", () => {
           const id = btn.dataset.delId;
-          if (!id || !sightingsRef) return;
-          if (!verifyOwnerDeletePassword()) return;
-          if (!confirm("Sigur vrei să ștergi această semnalare pentru toți utilizatorii?")) return;
-          sightingsRef.child(id).remove()
-            .then(() => { map.closePopup(); showToast("Semnalarea a fost ștearsă. 🗑️"); })
-            .catch(() => showToast("Nu s-a putut șterge. Verifică regulile Firebase pentru bearSightings."));
+        if (!id || !sightingsRef) return;
+var __hbUser = firebase.auth().currentUser;
+if (!__hbUser || __hbUser.uid !== 'KZ0yJodpCbMl4kZ4CuANTxYdADj2') {
+  showToast('Loghează-te ca administrator.');
+  var __hbM = document.getElementById('hbAdminLoginModal');
+  if (__hbM) { __hbM.style.display = 'flex'; }
+  else { alert('Deschide Ghid → Administrare aplicație pentru login.'); }
+  return;
+}
+if (!confirm("Sigur vrei să ștergi această semnalare pentru toți utilizatorii?")) return;
+sightingsRef.child(id).remove()
+  .then(() => { map.closePopup(); showToast("Semnalarea a fost ștearsă. 🗑️"); })
+  .catch((err) => { showToast("Eroare: " + (err && err.message ? err.message : 'necunoscută')); });
         });
       });
 
