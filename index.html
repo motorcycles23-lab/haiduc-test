@@ -1765,19 +1765,12 @@
         if (!btn) return;
         btn.addEventListener("click", () => {
           const id = btn.dataset.delId;
-        if (!id || !sightingsRef) return;
-var __hbUser = firebase.auth().currentUser;
-if (!__hbUser || __hbUser.uid !== 'FQrzbGzWSjXzo6kVco3sxew9N3Y2') {
-  showToast('Loghează-te ca administrator.');
-  var __hbM = document.getElementById('hbAdminLoginModal');
-  if (__hbM) { __hbM.style.display = 'flex'; }
-  else { alert('Deschide Ghid → Administrare aplicație pentru login.'); }
-  return;
-}
-if (!confirm("Sigur vrei să ștergi această semnalare pentru toți utilizatorii?")) return;
-sightingsRef.child(id).remove()
-  .then(() => { map.closePopup(); showToast("Semnalarea a fost ștearsă. 🗑️"); })
-  .catch((err) => { showToast("Eroare: " + (err && err.message ? err.message : 'necunoscută')); });
+          if (!id || !sightingsRef) return;
+          if (!verifyOwnerDeletePassword()) return;
+          if (!confirm("Sigur vrei să ștergi această semnalare pentru toți utilizatorii?")) return;
+          sightingsRef.child(id).remove()
+            .then(() => { map.closePopup(); showToast("Semnalarea a fost ștearsă. 🗑️"); })
+            .catch(() => showToast("Nu s-a putut șterge. Verifică regulile Firebase pentru bearSightings."));
         });
       });
 
@@ -2918,92 +2911,6 @@ sightingsRef.child(id).remove()
       }
     });
   })();
-</script>
-  <script>
-/* ============ HAIDUC BEAR — ADMIN LOGIN + ȘTERGERE ============ */
-(function(){
-var ADMIN_UID = 'FQrzbGzWSjXzo6kVco3sxew9N3Y2';
-
-  var modal = document.createElement('div');
-  modal.id = 'hbAdminLoginModal';
-  modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;padding:16px;';
-  modal.innerHTML = ''
-    + '<div style="background:#fff;border-radius:20px;max-width:380px;width:100%;padding:24px;box-shadow:0 10px 40px rgba(0,0,0,0.3);">'
-    +   '<h3 style="font-weight:900;font-size:16px;margin:0 0 4px;color:#143624;">🔐 Login Administrator</h3>'
-    +   '<p style="font-size:11px;color:#64748b;margin:0 0 14px;">Doar administratorul poate șterge semnalări.</p>'
-    +   '<input id="hbAdminEmail" type="email" placeholder="Email" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:8px;font-size:14px;box-sizing:border-box;" />'
-    +   '<input id="hbAdminPass" type="password" placeholder="Parolă" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:12px;font-size:14px;box-sizing:border-box;" />'
-    +   '<div id="hbAdminMsg" style="font-size:12px;margin-bottom:10px;color:#dc2626;min-height:16px;"></div>'
-    +   '<div style="display:flex;gap:8px;">'
-    +     '<button id="hbAdminLoginBtn" type="button" style="flex:1;padding:10px;background:#143624;color:white;border:none;border-radius:10px;font-weight:800;cursor:pointer;">Login</button>'
-    +     '<button id="hbAdminCancelBtn" type="button" style="padding:10px 14px;background:#e2e8f0;color:#334155;border:none;border-radius:10px;font-weight:800;cursor:pointer;">✕</button>'
-    +   '</div>'
-    + '</div>';
-  document.body.appendChild(modal);
-
-  var emailInp = document.getElementById('hbAdminEmail');
-  var passInp  = document.getElementById('hbAdminPass');
-  var msgEl    = document.getElementById('hbAdminMsg');
-
-  function showLogin(){ msgEl.textContent=''; modal.style.display='flex'; emailInp.focus(); }
-  function hideLogin(){ modal.style.display='none'; }
-
-  document.getElementById('hbAdminCancelBtn').onclick = hideLogin;
-
-  document.getElementById('hbAdminLoginBtn').onclick = function(){
-    var em = emailInp.value.trim();
-    var pw = passInp.value;
-    if (!em || !pw) { msgEl.style.color='#dc2626'; msgEl.textContent='Completează email și parolă.'; return; }
-    msgEl.style.color='#64748b'; msgEl.textContent='Se conectează...';
-    firebase.auth().signInWithEmailAndPassword(em, pw)
-      .then(function(){ msgEl.style.color='#16a34a'; msgEl.textContent='✅ Logat cu succes!'; setTimeout(hideLogin, 800); })
-      .catch(function(err){ msgEl.style.color='#dc2626'; msgEl.textContent='Eroare: ' + err.message; });
-  };
-
-  var ownerBtn = document.getElementById('openOwnerAuthBtn');
-  if (ownerBtn) {
-    ownerBtn.addEventListener('click', function(e){
-      e.preventDefault();
-      var user = firebase.auth().currentUser;
-      if (user) {
-        if (confirm('Ești logat ca ' + user.email + '. Vrei să te deloghezi?')) firebase.auth().signOut();
-      } else { showLogin(); }
-    });
-  }
-
-  window.stergeSemnalare = function(id){
-    var user = firebase.auth().currentUser;
-    if (!user) { alert('Trebuie să te loghezi ca administrator.'); showLogin(); return; }
-    if (user.uid !== ADMIN_UID) { alert('Contul tău nu are permisiunea de a șterge.'); return; }
-    if (!confirm('Sigur vrei să ștergi această semnalare?')) return;
-    firebase.database().ref('bearSightings/' + id).remove()
-      .then(function(){ alert('✅ Semnalare ștearsă.'); })
-      .catch(function(err){ alert('Eroare: ' + err.message); });
-  };
-
-  function addDeleteButtons(){
-    var user = firebase.auth().currentUser;
-    if (!user || user.uid !== ADMIN_UID) return;
-    var container = document.getElementById('bearsListContainer');
-    if (!container) return;
-    var cards = container.querySelectorAll('[data-bear-id], [data-id], [data-key]');
-    cards.forEach(function(card){
-      if (card.querySelector('.hb-del-btn')) return;
-      var id = card.getAttribute('data-bear-id') || card.getAttribute('data-id') || card.getAttribute('data-key');
-      if (!id) return;
-      var btn = document.createElement('button');
-      btn.className = 'hb-del-btn';
-      btn.type = 'button';
-      btn.textContent = '🗑️ Șterge';
-      btn.style.cssText = 'margin-top:8px;padding:6px 12px;background:#dc2626;color:white;border:none;border-radius:8px;font-size:11px;font-weight:800;cursor:pointer;width:100%;';
-      btn.addEventListener('click', function(e){ e.stopPropagation(); window.stergeSemnalare(id); });
-      card.appendChild(btn);
-    });
-  }
-
-  firebase.auth().onAuthStateChanged(function(){ setTimeout(addDeleteButtons, 500); });
-  setInterval(addDeleteButtons, 3000);
-})();
 </script>
 </body>
 </html>
