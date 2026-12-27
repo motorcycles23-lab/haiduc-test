@@ -3596,7 +3596,9 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       e.preventDefault();
       e.stopPropagation();
       const adminUid = 'FQrzbGzWSjXzo6kVco3sxew9N3Y2';
-      const user = window.firebase && firebase.auth && firebase.auth().currentUser;
+      const auth = window.firebase && typeof firebase.auth === 'function' ? firebase.auth() : null;
+      const user = auth && auth.currentUser;
+
       if (!user || user.isAnonymous) {
         syncEl.className = 'hb-p-sync is-error';
         syncEl.textContent = 'Autentifică-te cu emailul și parola administratorului pentru a șterge pericole.';
@@ -3608,20 +3610,30 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
         syncEl.textContent = 'Contul conectat nu are dreptul să șteargă pericole.';
         return;
       }
-      if (!backend) initSync();
-      if (!backend) {
+      if (!window.firebase || typeof firebase.database !== 'function' || !firebase.apps?.length) {
         syncEl.className = 'hb-p-sync is-error';
-        syncEl.textContent = 'Firebase nu este conectat; pericolul nu a fost șters.';
+        syncEl.textContent = 'Firebase Realtime Database nu este inițializat.';
         return;
       }
       if (!window.confirm('Sigur vrei să ștergi acest pericol pentru toți utilizatorii?')) return;
+
+      delBtn.disabled = true;
       try {
-        await backend.remove(delId);
+        // Ștergere explicită din aceeași cale Realtime Database în care sunt publicate pericolele.
+        await firebase.database().ref('hazards').child(delId).remove();
+        publicReports = publicReports.filter(report => report.id !== delId);
+        writeOfflineCache(publicReports);
+        renderUI();
         syncEl.className = 'hb-p-sync';
         syncEl.textContent = 'Pericol șters pentru toți utilizatorii.';
       } catch (err) {
         syncEl.className = 'hb-p-sync is-error';
-        syncEl.textContent = `Nu s-a putut șterge din Firebase: ${err?.message || 'eroare'}`;
+        const code = err && err.code ? err.code : '';
+        syncEl.textContent = code === 'PERMISSION_DENIED'
+          ? 'Firebase a refuzat ștergerea. Verifică regula hazards/$id și UID-ul administratorului.'
+          : `Nu s-a putut șterge din Firebase: ${err?.message || 'eroare'}`;
+      } finally {
+        delBtn.disabled = false;
       }
     }
   });
