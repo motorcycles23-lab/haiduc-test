@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ro">
 <head>
   <meta charset="UTF-8" />
@@ -93,6 +93,25 @@
     </div>
     <button type="button" id="closeProximityBannerBtn" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center justify-center shrink-0">✕</button>
   </div>
+
+  <script>
+    // Siguranță suplimentară, total independentă: ecranul verde nu poate rămâne blocat
+    // nici dacă Firebase sau alt script eșuează înainte de timerul principal.
+    (function () {
+      function hbForceCloseSplash() {
+        try {
+          var s = document.getElementById("appSplashScreen");
+          var b = document.getElementById("enterAppBtn");
+          if (s && !s.classList.contains("hidden")) { if (b) b.click(); else s.classList.add("hidden"); }
+        } catch (e) { /* ignoră */ }
+      }
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", function () { setTimeout(hbForceCloseSplash, 9500); });
+      } else {
+        setTimeout(hbForceCloseSplash, 9500);
+      }
+    })();
+  </script>
 
   <!-- Panou Navigare GPS HAIDUC BEAR -->
   <section id="gpsNavigationPanel" class="hidden fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:w-[390px] z-[700] bg-white/97 backdrop-blur-md rounded-2xl shadow-2xl border border-sky-200 p-3 space-y-2">
@@ -2807,6 +2826,16 @@ sightingsRef.child(id).remove()
       window.__hbSplashTimer = setTimeout(() => {
         if (!splashScreen.classList.contains("hidden")) document.getElementById("enterAppBtn").click();
       }, 7000);
+
+      // Plasă de siguranță INDEPENDENTĂ de Firebase: dacă apare o eroare JS înainte de timerul de sus,
+      // ecranul verde de splash se închide oricum după 9 secunde.
+      setTimeout(() => {
+        try {
+          const s = document.getElementById("appSplashScreen");
+          const b = document.getElementById("enterAppBtn");
+          if (s && !s.classList.contains("hidden")) { if (b) b.click(); else s.classList.add("hidden"); }
+        } catch (e) { /* ignoră */ }
+      }, 9000);
       document.getElementById("closeBrandLogoModalBtn").addEventListener("click", () => brandLogoModal.classList.add("hidden"));
 
       /* ============================================================
