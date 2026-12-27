@@ -634,9 +634,13 @@
         zoom: 10,
         zoomControl: false
       });
-      // Expune harta Leaflet pentru modulul separat de raportare a pericolelor.
-      // Fără această referință, butonul „Arată” nu putea centra harta.
+      // Expune instanța Leaflet pentru modulul Pericole, încărcat separat mai jos.
+      // Fără această legătură, butonul „Arată” nu poate centra harta.
       window.hbMap = map;
+      window.bbMap = map;
+      window.HB_MAP_BRIDGE = window.HB_MAP_BRIDGE || {};
+      window.HB_MAP_BRIDGE.map = map;
+      window.dispatchEvent(new Event("hb:map-ready"));
 
       const zoomControl = L.control.zoom({ position: "bottomleft" }).addTo(map);
       try {
@@ -3285,41 +3289,53 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
   let unsubscribe = null;
 
   function getMapBridge() {
-    if (window.HB_MAP_BRIDGE && typeof window.HB_MAP_BRIDGE.setMarkers === 'function') {
-      return window.HB_MAP_BRIDGE;
-    }
-    const m = window.hbMap;
-    if (m && window.L && typeof m.addLayer === 'function') {
-      return {
-        focus(lat, lng, id) {
-          if (typeof m.setView === 'function') m.setView([lat, lng], Math.max(m.getZoom?.() || 14, 16));
-          const marker = id ? leafletMarkers.get(id) : null;
-          if (marker && typeof marker.openPopup === 'function') {
-            window.setTimeout(() => marker.openPopup(), 250);
-          }
-        },
-        setMarkers(items) {
-          for (const [, marker] of leafletMarkers.entries()) {
-            if (m.hasLayer(marker)) m.removeLayer(marker);
-          }
-          leafletMarkers.clear();
-          items.forEach(r => {
-            const h = HAZARDS[r.type] || HAZARDS.other;
-            const icon = L.divIcon({
-              className: '',
-              html: `<div class="hb-map-pin" style="background:${h.color}"><span>${h.svg}</span></div>`,
-              iconSize: [36, 36],
-              iconAnchor: [18, 36]
-            });
-            const marker = L.marker([r.lat, r.lng], { icon })
-              .bindPopup(`<strong>${h.label}</strong>${r.note ? `<br>${r.note}` : ''}<br><small>${new Date(r.createdAt).toLocaleTimeString('ro-RO')}</small>`)
-              .addTo(m);
-            leafletMarkers.set(r.id, marker);
-          });
+    // Folosește instanța Leaflet reală a aplicației, indiferent de aliasul disponibil.
+    const bridgeMap = window.HB_MAP_BRIDGE && window.HB_MAP_BRIDGE.map;
+    const m = (bridgeMap && typeof bridgeMap.setView === 'function' ? bridgeMap : null) ||
+      window.hbMap || window.bbMap || window.bbMAp || window.map;
+    if (!m || typeof m.setView !== 'function' || !window.L) return null;
+
+    const bridge = {
+      map: m,
+      focus(lat, lng) {
+        const point = [Number(lat), Number(lng)];
+        if (!validCoords(point[0], point[1])) return false;
+        try {
+          if (typeof m.invalidateSize === 'function') m.invalidateSize(true);
+          m.setView(point, Math.max((typeof m.getZoom === 'function' ? m.getZoom() : 14), 16), { animate: true });
+          const marker = leafletMarkers.get(String(
+            publicReports.find(r => Number(r.lat) === point[0] && Number(r.lng) === point[1])?.id || ''
+          ));
+          if (marker && typeof marker.openPopup === 'function') marker.openPopup();
+          window.setTimeout(() => { if (typeof m.invalidateSize === 'function') m.invalidateSize(true); }, 250);
+          return true;
+        } catch (err) {
+          console.error('HAIDUC BEAR: nu pot centra harta pe pericol', err);
+          return false;
         }
-      };
-    }
-    return null;
+      },
+      setMarkers(items) {
+        for (const [, marker] of leafletMarkers.entries()) {
+          try { if (m.hasLayer(marker)) m.removeLayer(marker); else marker.remove(); } catch {}
+        }
+        leafletMarkers.clear();
+        items.forEach(r => {
+          const h = HAZARDS[r.type] || HAZARDS.other;
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="hb-map-pin" style="background:${h.color}"><span>${h.svg}</span></div>`,
+            iconSize: [36, 36],
+            iconAnchor: [18, 36]
+          });
+          const marker = L.marker([Number(r.lat), Number(r.lng)], { icon })
+            .bindPopup(`<strong>${h.label}</strong>${r.note ? `<br>${escapeHtml(r.note)}` : ''}<br><small>${new Date(r.createdAt).toLocaleString('ro-RO')}</small>`)
+            .addTo(m);
+          leafletMarkers.set(String(r.id), marker);
+        });
+      }
+    };
+    window.HB_MAP_BRIDGE = bridge;
+    return bridge;
   }
 
   function validCoords(lat, lng) {
@@ -3564,8 +3580,12 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       const item = publicReports.find(x => x.id === flyId);
       const bridge = getMapBridge();
       if (item && bridge && typeof bridge.focus === 'function') {
-        bridge.focus(item.lat, item.lng, item.id);
-        closeSheet();
+        const focused = bridge.focus(item.lat, item.lng);
+        if (focused !== false) closeSheet();
+        else {
+          syncEl.className = 'hb-p-sync is-error';
+          syncEl.textContent = 'Nu am putut centra harta pe coordonatele pericolului.';
+        }
       } else {
         syncEl.className = 'hb-p-sync is-error';
         syncEl.textContent = 'Harta nu este conectată (setează window.HB_MAP_BRIDGE sau window.hbMap).';
@@ -3656,7 +3676,7 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       closeModal();
       const bridge = getMapBridge();
       if (bridge && typeof bridge.focus === 'function') {
-        bridge.focus(report.lat, report.lng, report.id);
+        bridge.focus(report.lat, report.lng);
         closeSheet();
       }
     } catch (err) {
