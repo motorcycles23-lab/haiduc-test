@@ -634,6 +634,9 @@
         zoom: 10,
         zoomControl: false
       });
+      // Expune harta Leaflet pentru modulul separat de raportare a pericolelor.
+      // Fără această referință, butonul „Arată” nu putea centra harta.
+      window.hbMap = map;
 
       const zoomControl = L.control.zoom({ position: "bottomleft" }).addTo(map);
       try {
@@ -3288,8 +3291,12 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
     const m = window.hbMap;
     if (m && window.L && typeof m.addLayer === 'function') {
       return {
-        focus(lat, lng) {
-          if (typeof m.setView === 'function') m.setView([lat, lng], Math.max(m.getZoom?.() || 14, 15));
+        focus(lat, lng, id) {
+          if (typeof m.setView === 'function') m.setView([lat, lng], Math.max(m.getZoom?.() || 14, 16));
+          const marker = id ? leafletMarkers.get(id) : null;
+          if (marker && typeof marker.openPopup === 'function') {
+            window.setTimeout(() => marker.openPopup(), 250);
+          }
         },
         setMarkers(items) {
           for (const [, marker] of leafletMarkers.entries()) {
@@ -3557,7 +3564,7 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       const item = publicReports.find(x => x.id === flyId);
       const bridge = getMapBridge();
       if (item && bridge && typeof bridge.focus === 'function') {
-        bridge.focus(item.lat, item.lng);
+        bridge.focus(item.lat, item.lng, item.id);
         closeSheet();
       } else {
         syncEl.className = 'hb-p-sync is-error';
@@ -3649,7 +3656,7 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       closeModal();
       const bridge = getMapBridge();
       if (bridge && typeof bridge.focus === 'function') {
-        bridge.focus(report.lat, report.lng);
+        bridge.focus(report.lat, report.lng, report.id);
         closeSheet();
       }
     } catch (err) {
