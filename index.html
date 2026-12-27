@@ -3617,21 +3617,35 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       }
       if (!window.confirm('Sigur vrei să ștergi acest pericol pentru toți utilizatorii?')) return;
 
-      delBtn.disabled = true;
+    delBtn.disabled = true;
       try {
-        // Ștergere explicită din aceeași cale Realtime Database în care sunt publicate pericolele.
-        await firebase.database().ref('hazards').child(delId).remove();
+        const db = firebase.database();
+        const paths = [`hazards/${delId}`, `reports/${delId}`, `alerts/${delId}`, `bears/${delId}`];
+        let deletedFrom = null;
+
+        for (const p of paths) {
+          const snap = await db.ref(p).get();
+          if (snap.exists()) {
+            await db.ref(p).remove();
+            deletedFrom = p;
+            break;
+          }
+        }
+
+        if (!deletedFrom) {
+          syncEl.className = 'hb-p-sync is-error';
+          syncEl.textContent = `Nu există ID-ul ${delId} în DB.`;
+          return;
+        }
+
         publicReports = publicReports.filter(report => report.id !== delId);
         writeOfflineCache(publicReports);
         renderUI();
         syncEl.className = 'hb-p-sync';
-        syncEl.textContent = 'Pericol șters pentru toți utilizatorii.';
+        syncEl.textContent = `Șters din ${deletedFrom}.`;
       } catch (err) {
         syncEl.className = 'hb-p-sync is-error';
-        const code = err && err.code ? err.code : '';
-        syncEl.textContent = code === 'PERMISSION_DENIED'
-          ? 'Firebase a refuzat ștergerea. Verifică regula hazards/$id și UID-ul administratorului.'
-          : `Nu s-a putut șterge din Firebase: ${err?.message || 'eroare'}`;
+        syncEl.textContent = `Eroare: ${err?.code || ''} ${err?.message || err}`;
       } finally {
         delBtn.disabled = false;
       }
