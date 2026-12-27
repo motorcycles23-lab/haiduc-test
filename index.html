@@ -94,25 +94,6 @@
     <button type="button" id="closeProximityBannerBtn" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center justify-center shrink-0">✕</button>
   </div>
 
-  <script>
-    // Siguranță suplimentară, total independentă: ecranul verde nu poate rămâne blocat
-    // nici dacă Firebase sau alt script eșuează înainte de timerul principal.
-    (function () {
-      function hbForceCloseSplash() {
-        try {
-          var s = document.getElementById("appSplashScreen");
-          var b = document.getElementById("enterAppBtn");
-          if (s && !s.classList.contains("hidden")) { if (b) b.click(); else s.classList.add("hidden"); }
-        } catch (e) { /* ignoră */ }
-      }
-      if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", function () { setTimeout(hbForceCloseSplash, 9500); });
-      } else {
-        setTimeout(hbForceCloseSplash, 9500);
-      }
-    })();
-  </script>
-
   <!-- Panou Navigare GPS HAIDUC BEAR -->
   <section id="gpsNavigationPanel" class="hidden fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:w-[390px] z-[700] bg-white/97 backdrop-blur-md rounded-2xl shadow-2xl border border-sky-200 p-3 space-y-2">
     <div class="flex items-start justify-between gap-2">
@@ -2826,16 +2807,6 @@ sightingsRef.child(id).remove()
       window.__hbSplashTimer = setTimeout(() => {
         if (!splashScreen.classList.contains("hidden")) document.getElementById("enterAppBtn").click();
       }, 7000);
-
-      // Plasă de siguranță INDEPENDENTĂ de Firebase: dacă apare o eroare JS înainte de timerul de sus,
-      // ecranul verde de splash se închide oricum după 9 secunde.
-      setTimeout(() => {
-        try {
-          const s = document.getElementById("appSplashScreen");
-          const b = document.getElementById("enterAppBtn");
-          if (s && !s.classList.contains("hidden")) { if (b) b.click(); else s.classList.add("hidden"); }
-        } catch (e) { /* ignoră */ }
-      }, 9000);
       document.getElementById("closeBrandLogoModalBtn").addEventListener("click", () => brandLogoModal.classList.add("hidden"));
 
       /* ============================================================
@@ -3334,7 +3305,7 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
               iconAnchor: [18, 36]
             });
             const marker = L.marker([r.lat, r.lng], { icon })
-              .bindPopup(`<strong>${h.label}</strong>${r.note ? `<br>${r.note}` : ''}<br><small>${new Date(r.createdAt).toLocaleTimeString('ro-RO')}</small><br><button type="button" data-hz-del="${r.id}" style="margin-top:8px;padding:6px 12px;background:#dc2626;color:white;border:none;border-radius:8px;font-size:11px;font-weight:800;cursor:pointer;width:100%;">🗑️ Șterge pericolul (Deținător)</button>`)
+              .bindPopup(`<strong>${h.label}</strong>${r.note ? `<br>${r.note}` : ''}<br><small>${new Date(r.createdAt).toLocaleTimeString('ro-RO')}</small>`)
               .addTo(m);
             leafletMarkers.set(r.id, marker);
           });
@@ -3480,6 +3451,33 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
     return null;
   }
 
+  // Așteaptă autentificarea Firebase. Utilizatorii obișnuiți primesc sesiune anonimă;
+  // administratorul rămâne conectat cu email/parolă. Regulile RTDB cer uid la fiecare raport.
+  function getHazardAuthUser() {
+    if (!window.firebase || !firebase.auth || !firebase.apps || !firebase.apps.length) {
+      return Promise.reject(new Error('Firebase Auth nu este inițializat.'));
+    }
+    const auth = firebase.auth();
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
+    return new Promise((resolve, reject) => {
+      let unsubscribe = null;
+      const timeout = window.setTimeout(() => {
+        if (unsubscribe) unsubscribe();
+        reject(new Error('Autentificarea Firebase nu s-a finalizat. Verifică conexiunea.'));
+      }, 12000);
+      unsubscribe = auth.onAuthStateChanged(user => {
+        if (!user) return; // autentificarea anonimă este deja pornită de scriptul principal
+        window.clearTimeout(timeout);
+        if (unsubscribe) unsubscribe();
+        resolve(user);
+      }, error => {
+        window.clearTimeout(timeout);
+        if (unsubscribe) unsubscribe();
+        reject(error);
+      });
+    });
+  }
+
   function initSync() {
     const nextBackend = resolveFirebaseBackend();
     if (!nextBackend) {
@@ -3551,9 +3549,8 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
   });
 
   activeListEl.addEventListener('click', async e => {
-    const target = e.target instanceof Element ? e.target : null;
-    const flyBtn = target && target.closest('[data-fly]');
-    const delBtn = target && target.closest('button[data-del]');
+    const flyBtn = e.target.closest('[data-fly]');
+    const delBtn = e.target.closest('button[data-del]');
     const flyId = flyBtn && flyBtn.dataset.fly;
     const delId = delBtn && delBtn.dataset.del;
     if (flyId) {
@@ -3571,12 +3568,6 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
     if (delId) {
       e.preventDefault();
       e.stopPropagation();
-      deleteHazardFlow(delId);
-    }
-  });
-
-  // Ștergere pericol la fel ca la urși: cu același cont de administrator.
-  async function deleteHazardFlow(delId) {
       const adminUid = 'FQrzbGzWSjXzo6kVco3sxew9N3Y2';
       const user = window.firebase && firebase.auth && firebase.auth().currentUser;
       if (!user || user.isAnonymous) {
@@ -3605,20 +3596,8 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
         syncEl.className = 'hb-p-sync is-error';
         syncEl.textContent = `Nu s-a putut șterge din Firebase: ${err?.message || 'eroare'}`;
       }
-  }
-
-  // Ștergere directă (ex: buton din popup pe hartă sau apel extern)
-  document.addEventListener('click', e => {
-    const delBtn = e.target instanceof Element ? e.target.closest('button[data-hz-del]') : null;
-    if (!delBtn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (sheet && !sheet.hidden) closeSheet();
-    deleteHazardFlow(delBtn.dataset.hzDel);
+    }
   });
-
-  // Accesibil ca la urși: window.stergePericol(id)
-  window.stergePericol = function (id) { deleteHazardFlow(String(id)); };
 
   gpsBtn.addEventListener('click', () => {
     setFormError('');
@@ -3664,6 +3643,8 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
 
     submitBtn.disabled = true;
     try {
+      const authUser = await getHazardAuthUser();
+      report.uid = authUser.uid;
       await backend.publish(report);
       closeModal();
       const bridge = getMapBridge();
@@ -3686,6 +3667,19 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
     initSync();
     if (backend || tries >= 12) clearInterval(poll);
   }, 500);
+})();
+</script>
+<script>
+/* HAIDUC BEAR startup safety: nu lăsa ecranul de intrare să blocheze aplicația. */
+(function () {
+  window.setTimeout(function () {
+    var splash = document.getElementById('appSplashScreen');
+    if (splash) splash.classList.add('hidden');
+    var map = window.hbMap;
+    if (map && typeof map.invalidateSize === 'function') {
+      try { map.invalidateSize(); } catch (e) { console.warn('HAIDUC BEAR: map resize failed', e); }
+    }
+  }, 9000);
 })();
 </script>
 </body>
