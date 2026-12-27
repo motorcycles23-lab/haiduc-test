@@ -3735,5 +3735,82 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
   }, 9000);
 })();
 </script>
+  <script>
+(function () {
+  if (window.playAlertSound) return;
+
+  window.playAlertSound = function (kind) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = window.playAlertSound._ctx || (window.playAlertSound._ctx = new AudioCtx());
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+    const tone = (type, f0, f1, start, dur, peak) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, now + start);
+      if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + start + dur);
+      gain.gain.setValueAtTime(0.0001, now + start);
+      gain.gain.exponentialRampToValueAtTime(peak || 0.16, now + start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    };
+
+    switch (kind) {
+      case 'bear':
+        tone('sawtooth', 170, 110, 0, 0.28, 0.22);
+        tone('sawtooth', 160, 95, 0.34, 0.32, 0.22);
+        break;
+      case 'dogs':
+        tone('square', 340, 220, 0, 0.09, 0.14);
+        tone('square', 380, 240, 0.15, 0.11, 0.14);
+        break;
+      case 'storm':
+        tone('sawtooth', 95, 42, 0, 0.55, 0.2);
+        tone('triangle', 260, 90, 0.12, 0.25, 0.12);
+        break;
+      case 'rain':
+        tone('sine', 620, 480, 0, 0.12, 0.09);
+        tone('sine', 560, 420, 0.14, 0.12, 0.09);
+        break;
+      case 'avalanche':
+        tone('sawtooth', 420, 65, 0, 0.65, 0.18);
+        break;
+      case 'fog':
+        tone('sine', 195, 195, 0, 0.7, 0.13);
+        break;
+      case 'fallen_tree':
+        tone('triangle', 150, 55, 0, 0.16, 0.22);
+        break;
+      default:
+        tone('sine', 520, 520, 0, 0.14, 0.1);
+    }
+  };
+
+  window.normalizeHazardType = function (type) {
+    const t = String(type || '').toLowerCase().trim();
+    if (t.includes('bear') || t.includes('urs')) return 'bear';
+    if (t.includes('dog') || t.includes('cain')) return 'dogs';
+    if (t.includes('storm') || t.includes('furtun')) return 'storm';
+    if (t.includes('rain') || t.includes('ploa')) return 'rain';
+    if (t.includes('avalan') || t.includes('avalans')) return 'avalanche';
+    if (t.includes('fog') || t.includes('ceat')) return 'fog';
+    if (t.includes('tree') || t.includes('copac') || t.includes('fallen')) return 'fallen_tree';
+    return 'other';
+  };
+
+  document.addEventListener('pointerdown', () => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = window.playAlertSound._ctx || (window.playAlertSound._ctx = new AudioCtx());
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  }, { once: true });
+})();
+</script>
 </body>
 </html>
