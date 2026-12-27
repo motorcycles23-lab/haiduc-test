@@ -3596,44 +3596,43 @@ body.hb-nav-active #hbPericoleBtn { display: none; }
       e.preventDefault();
       e.stopPropagation();
       const adminUid = 'FQrzbGzWSjXzo6kVco3sxew9N3Y2';
-      const auth = window.firebase && typeof firebase.auth === 'function' ? firebase.auth() : null;
-      const user = auth && auth.currentUser;
+      const authUser = window.firebase && firebase.auth ? firebase.auth().currentUser : null;
+      console.log('[HAIDUC hazards delete]', {
+        user: authUser,
+        userUid: authUser ? authUser.uid : null,
+        adminUid,
+        delId,
+        databaseAvailable: !!(window.firebase && firebase.database && firebase.apps && firebase.apps.length)
+      });
 
-      if (!user || user.isAnonymous) {
+      if (!authUser) {
         syncEl.className = 'hb-p-sync is-error';
-        syncEl.textContent = 'Autentifică-te cu emailul și parola administratorului pentru a șterge pericole.';
+        syncEl.textContent = 'Nu ești autentificat. Intră cu emailul și parola administratorului.';
         if (window.hbShowAdminLogin) window.hbShowAdminLogin();
         return;
       }
-      if (user.uid !== adminUid) {
+      if (authUser.uid !== adminUid) {
         syncEl.className = 'hb-p-sync is-error';
-        syncEl.textContent = 'Contul conectat nu are dreptul să șteargă pericole.';
+        syncEl.textContent = 'Contul conectat nu este contul administratorului.';
         return;
       }
-      if (!window.firebase || typeof firebase.database !== 'function' || !firebase.apps?.length) {
+      if (!window.firebase || !firebase.database || !firebase.apps || !firebase.apps.length) {
         syncEl.className = 'hb-p-sync is-error';
-        syncEl.textContent = 'Firebase Realtime Database nu este inițializat.';
+        syncEl.textContent = 'Firebase Realtime Database nu este inițializat; pericolul nu a fost șters.';
         return;
       }
       if (!window.confirm('Sigur vrei să ștergi acest pericol pentru toți utilizatorii?')) return;
-
-      delBtn.disabled = true;
       try {
-        // Ștergere explicită din aceeași cale Realtime Database în care sunt publicate pericolele.
         await firebase.database().ref('hazards').child(delId).remove();
         publicReports = publicReports.filter(report => report.id !== delId);
-        writeOfflineCache(publicReports);
         renderUI();
         syncEl.className = 'hb-p-sync';
         syncEl.textContent = 'Pericol șters pentru toți utilizatorii.';
+        console.log('[HAIDUC hazards delete] Șters cu succes:', delId);
       } catch (err) {
+        console.error('[HAIDUC hazards delete] Eroare:', err);
         syncEl.className = 'hb-p-sync is-error';
-        const code = err && err.code ? err.code : '';
-        syncEl.textContent = code === 'PERMISSION_DENIED'
-          ? 'Firebase a refuzat ștergerea. Verifică regula hazards/$id și UID-ul administratorului.'
-          : `Nu s-a putut șterge din Firebase: ${err?.message || 'eroare'}`;
-      } finally {
-        delBtn.disabled = false;
+        syncEl.textContent = `Nu s-a putut șterge din Firebase (${err?.code || 'eroare'}): ${err?.message || 'verifică autentificarea și regulile hazards.'}`;
       }
     }
   });
